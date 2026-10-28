@@ -33,6 +33,7 @@ namespace PortraitStatus
         private sealed class TodoItem { public string Text; public bool Done; }
         private readonly List<TodoItem> todos = new List<TodoItem>();
         private ConfigEntry<string> todoData;
+        private string todoSchoolGuid;
         private bool todoDataValid = true;
         private bool todoPage, editing;
         private int editingIndex = -1;
@@ -44,8 +45,6 @@ namespace PortraitStatus
             instance = this;
             ToggleKey = Config.Bind("Portrait status", "Toggle key", KeyCode.F10, "Key used to show or hide portrait status bars.");
             FontSize = Config.Bind("Portrait status", "Font size", 20f, new ConfigDescription("Status number font size.", new AcceptableValueRange<float>(10f, 28f)));
-            todoData = Config.Bind("Todo", "Items", "", "Saved todo items (encoded UTF-8). Shared across game saves.");
-            LoadTodos();
             var migrated = Config.Bind("General", "Updated defaults", false, "Tracks the one-time migration from the original defaults.");
             if (!migrated.Value)
             {
@@ -82,6 +81,24 @@ namespace PortraitStatus
                 }
             }
             catch (Exception e) { todos.Clear(); todoDataValid = false; Logger.LogError("Could not read todo list; saved data was preserved: " + e.Message); }
+        }
+
+        private bool SelectCurrentTodoList()
+        {
+            Simulation simulation = Simulation.Instance;
+            string schoolGuid = simulation == null ? null : simulation.SchoolGuid;
+            if (string.IsNullOrEmpty(schoolGuid))
+            {
+                todoSchoolGuid = null; todoData = null; todos.Clear(); editing = false;
+                return false;
+            }
+            if (todoSchoolGuid == schoolGuid && todoData != null) return true;
+            todoSchoolGuid = schoolGuid;
+            todos.Clear(); todoDataValid = true; editing = false; todoScroll = Vector2.zero;
+            string key = "School_" + BitConverter.ToString(Encoding.UTF8.GetBytes(schoolGuid)).Replace("-", "");
+            todoData = Config.Bind("Todo by school", key, "", "Todo items for this school (encoded UTF-8).");
+            LoadTodos();
+            return true;
         }
 
         private void SaveTodos()
@@ -213,6 +230,12 @@ namespace PortraitStatus
         private void DrawTodos()
         {
             GUI.DrawTexture(new Rect(30, 110, 560, 1), borderTexture);
+            if (!SelectCurrentTodoList())
+            {
+                GUI.Label(new Rect(35, 135, 550, 70), "请先进入一个存档，再使用待办清单。", labelStyle);
+                if (GUI.Button(new Rect(405, 329, 170, 42), "关闭", buttonStyle)) panelOpen = false;
+                return;
+            }
             if (!todoDataValid) { GUI.Label(new Rect(35, 135, 550, 70), "待办数据读取失败，原数据已保留。", labelStyle); return; }
             if (!editing && GUI.Button(new Rect(405, 118, 170, 38), "添加待办", buttonStyle)) { editing = true; editingIndex = -1; editText = ""; }
             if (editing)
