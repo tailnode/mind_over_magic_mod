@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
 using InputManager = CommonSpark.InputManager;
@@ -11,7 +13,7 @@ using View;
 
 namespace PortraitStatus
 {
-    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.3.2")]
+    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static bool Visible;
@@ -22,18 +24,28 @@ namespace PortraitStatus
         private bool capturingKey;
         private Rect window = new Rect(80, 80, 620, 390);
         private bool centered;
-        private GUIStyle panelStyle, titleStyle, headingStyle, labelStyle, mutedStyle, buttonStyle, trackStyle, thumbStyle;
+        private GUIStyle panelStyle, titleStyle, headingStyle, labelStyle, mutedStyle, buttonStyle, trackStyle, thumbStyle, textStyle, itemStyle;
         private Texture2D panelTexture, borderTexture, headerTexture, buttonTexture, buttonHoverTexture, trackTexture, thumbTexture;
         private Font panelFont;
         private static Plugin instance;
         private bool mouseCaptured;
         private int releaseFrame = -1;
+        private sealed class TodoItem { public string Text; public bool Done; }
+        private readonly List<TodoItem> todos = new List<TodoItem>();
+        private ConfigEntry<string> todoData;
+        private bool todoDataValid = true;
+        private bool todoPage, editing;
+        private int editingIndex = -1;
+        private string editText = "";
+        private Vector2 todoScroll;
 
         private void Awake()
         {
             instance = this;
             ToggleKey = Config.Bind("Portrait status", "Toggle key", KeyCode.F10, "Key used to show or hide portrait status bars.");
             FontSize = Config.Bind("Portrait status", "Font size", 20f, new ConfigDescription("Status number font size.", new AcceptableValueRange<float>(10f, 28f)));
+            todoData = Config.Bind("Todo", "Items", "", "Saved todo items (encoded UTF-8). Shared across game saves.");
+            LoadTodos();
             var migrated = Config.Bind("General", "Updated defaults", false, "Tracks the one-time migration from the original defaults.");
             if (!migrated.Value)
             {
@@ -51,7 +63,33 @@ namespace PortraitStatus
             UpdateMouseCapture();
             if (capturingKey) return;
             if (Input.GetKeyDown(PanelKey)) { panelOpen = !panelOpen; return; }
+            if (panelOpen && editing) return;
             if (Input.GetKeyDown(ToggleKey.Value)) Visible = !Visible;
+        }
+
+        internal static bool BlockGameKeyboard { get { return instance != null && instance.panelOpen && (instance.editing || instance.capturingKey); } }
+
+        private void LoadTodos()
+        {
+            if (string.IsNullOrEmpty(todoData.Value)) return;
+            try
+            {
+                foreach (string record in todoData.Value.Split('|'))
+                {
+                    if (record.Length < 3 || (record[0] != '0' && record[0] != '1') || record[1] != ':') throw new FormatException("Invalid todo record");
+                    string text = Encoding.UTF8.GetString(Convert.FromBase64String(record.Substring(2)));
+                    todos.Add(new TodoItem { Text = text, Done = record[0] == '1' });
+                }
+            }
+            catch (Exception e) { todos.Clear(); todoDataValid = false; Logger.LogError("Could not read todo list; saved data was preserved: " + e.Message); }
+        }
+
+        private void SaveTodos()
+        {
+            if (!todoDataValid) return;
+            var records = new List<string>();
+            foreach (TodoItem item in todos) records.Add((item.Done ? "1:" : "0:") + Convert.ToBase64String(Encoding.UTF8.GetBytes(item.Text)));
+            todoData.Value = string.Join("|", records.ToArray());
         }
 
         private bool PointerInsidePanel()
@@ -131,6 +169,10 @@ namespace PortraitStatus
             thumbStyle.normal.background = thumbTexture; thumbStyle.hover.background = thumbTexture; thumbStyle.active.background = thumbTexture; thumbStyle.focused.background = thumbTexture;
             thumbStyle.onNormal.background = thumbTexture; thumbStyle.onHover.background = thumbTexture; thumbStyle.onActive.background = thumbTexture; thumbStyle.onFocused.background = thumbTexture;
             thumbStyle.fixedWidth = 16; thumbStyle.fixedHeight = 24;
+            textStyle = new GUIStyle(GUI.skin.textField) { font = panelFont, fontSize = 19, padding = new RectOffset(8, 8, 7, 7) };
+            textStyle.normal.textColor = textStyle.focused.textColor = new Color32(235, 227, 190, 255);
+            textStyle.normal.background = textStyle.focused.background = panelTexture;
+            itemStyle = new GUIStyle(labelStyle) { clipping = TextClipping.Clip };
         }
 
         private void DrawSettings(int id)
@@ -141,7 +183,9 @@ namespace PortraitStatus
             GUI.DrawTexture(new Rect(window.width - 2, 0, 2, window.height), borderTexture);
             GUI.DrawTexture(new Rect(3, 3, window.width - 6, 55), headerTexture);
             GUI.Label(new Rect(16, 4, window.width - 32, 50), "模组设置", titleStyle);
-            GUI.Label(new Rect(30, 72, 450, 34), "◆  角色状态", headingStyle);
+            if (GUI.Button(new Rect(30, 65, 160, 37), "角色状态", buttonStyle)) { todoPage = false; editing = false; capturingKey = false; GUI.FocusControl(null); }
+            if (GUI.Button(new Rect(200, 65, 160, 37), "待办清单", buttonStyle)) { todoPage = true; capturingKey = false; GUI.FocusControl(null); }
+            if (todoPage) { DrawTodos(); GUI.DragWindow(new Rect(0, 0, window.width, 58)); return; }
             GUI.DrawTexture(new Rect(30, 111, 560, 1), borderTexture);
             GUI.Label(new Rect(38, 129, 300, 40), "显示 / 隐藏快捷键", labelStyle);
             if (GUI.Button(new Rect(375, 129, 200, 42), capturingKey ? "请按下新按键" : ToggleKey.Value + "   更改", buttonStyle)) capturingKey = true;
@@ -164,6 +208,61 @@ namespace PortraitStatus
             GUI.Label(new Rect(38, 281, 530, 28), "F9 打开设置 · Esc 取消按键选择", mutedStyle);
             if (GUI.Button(new Rect(405, 325, 170, 42), "关闭", buttonStyle)) { panelOpen = false; capturingKey = false; }
             GUI.DragWindow(new Rect(0, 0, window.width, 58));
+        }
+
+        private void DrawTodos()
+        {
+            GUI.DrawTexture(new Rect(30, 110, 560, 1), borderTexture);
+            if (!todoDataValid) { GUI.Label(new Rect(35, 135, 550, 70), "待办数据读取失败，原数据已保留。", labelStyle); return; }
+            if (!editing && GUI.Button(new Rect(405, 118, 170, 38), "添加待办", buttonStyle)) { editing = true; editingIndex = -1; editText = ""; }
+            if (editing)
+            {
+                GUI.DrawTexture(new Rect(34, 119, 345, 40), borderTexture);
+                GUI.SetNextControlName("TodoText");
+                editText = GUI.TextField(new Rect(36, 121, 341, 36), editText, 120, textStyle);
+                if (GUI.Button(new Rect(389, 119, 85, 40), "保存", buttonStyle))
+                {
+                    string text = editText.Trim();
+                    if (text.Length > 0)
+                    {
+                        if (editingIndex < 0) todos.Add(new TodoItem { Text = text });
+                        else if (editingIndex < todos.Count) todos[editingIndex].Text = text;
+                        SaveTodos(); editing = false; GUI.FocusControl(null);
+                    }
+                }
+                if (GUI.Button(new Rect(483, 119, 92, 40), "取消", buttonStyle)) { editing = false; GUI.FocusControl(null); }
+            }
+            Rect area = new Rect(35, 170, 550, 155);
+            float contentHeight = Mathf.Max(area.height, todos.Count * 44f);
+            todoScroll = GUI.BeginScrollView(area, todoScroll, new Rect(0, 0, 525, contentHeight));
+            for (int i = 0; i < todos.Count; i++)
+            {
+                TodoItem item = todos[i]; float y = i * 44f;
+                if (GUI.Button(new Rect(0, y + 2, 42, 36), item.Done ? "✓" : "○", buttonStyle)) { item.Done = !item.Done; SaveTodos(); }
+                GUI.Label(new Rect(50, y + 2, 365, 36), item.Text, item.Done ? mutedStyle : itemStyle);
+                if (GUI.Button(new Rect(425, y + 2, 90, 36), "编辑", buttonStyle)) { editing = true; editingIndex = i; editText = item.Text; }
+            }
+            GUI.EndScrollView();
+            if (todos.Count == 0 && !editing) GUI.Label(new Rect(48, 195, 450, 35), "还没有待办事项。", mutedStyle);
+            GUI.Label(new Rect(38, 337, 350, 25), "点击圆圈切换完成状态", mutedStyle);
+            if (GUI.Button(new Rect(405, 329, 170, 42), "关闭", buttonStyle)) { panelOpen = false; editing = false; GUI.FocusControl(null); }
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class KeyboardInputPatch
+    {
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(InputManager), "GetKey");
+            yield return AccessTools.Method(typeof(InputManager), "GetKeyDown");
+            yield return AccessTools.Method(typeof(InputManager), "GetKeyUp");
+        }
+        private static bool Prefix(ref bool __result)
+        {
+            if (!Plugin.BlockGameKeyboard) return true;
+            __result = false;
+            return false;
         }
     }
 
