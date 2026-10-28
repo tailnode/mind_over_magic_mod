@@ -1,0 +1,9 @@
+.dotnet/
+ilspy/
+inspector/
+PortraitStatus/build.rsp
+PortraitStatus/*.dll
+PortraitStatus/*.pdb
+bin/
+obj/
+.vs/
