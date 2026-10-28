@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
+using InputManager = CommonSpark.InputManager;
 using HarmonyLib;
 using KleiWidgets;
 using Model;
@@ -10,7 +11,7 @@ using View;
 
 namespace PortraitStatus
 {
-    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.3.0")]
+    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static bool Visible;
@@ -24,9 +25,13 @@ namespace PortraitStatus
         private GUIStyle panelStyle, titleStyle, headingStyle, labelStyle, mutedStyle, buttonStyle, trackStyle, thumbStyle;
         private Texture2D panelTexture, borderTexture, headerTexture, buttonTexture, buttonHoverTexture, trackTexture, thumbTexture;
         private Font panelFont;
+        private static Plugin instance;
+        private bool mouseCaptured;
+        private int releaseFrame = -1;
 
         private void Awake()
         {
+            instance = this;
             ToggleKey = Config.Bind("Portrait status", "Toggle key", KeyCode.F10, "Key used to show or hide portrait status bars.");
             FontSize = Config.Bind("Portrait status", "Font size", 20f, new ConfigDescription("Status number font size.", new AcceptableValueRange<float>(10f, 28f)));
             var migrated = Config.Bind("General", "Updated defaults", false, "Tracks the one-time migration from the original defaults.");
@@ -43,9 +48,38 @@ namespace PortraitStatus
 
         private void Update()
         {
+            UpdateMouseCapture();
             if (capturingKey) return;
             if (Input.GetKeyDown(PanelKey)) { panelOpen = !panelOpen; return; }
             if (Input.GetKeyDown(ToggleKey.Value)) Visible = !Visible;
+        }
+
+        private bool PointerInsidePanel()
+        {
+            if (!panelOpen || !centered) return false;
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            Vector3 mouse = Input.mousePosition;
+            return window.Contains(new Vector2(mouse.x / scale, (Screen.height - mouse.y) / scale));
+        }
+
+        private void UpdateMouseCapture()
+        {
+            bool down = Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2);
+            if (PointerInsidePanel() && down) { mouseCaptured = true; releaseFrame = -1; }
+            if (mouseCaptured && !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2))
+            {
+                if (releaseFrame < 0) releaseFrame = Time.frameCount;
+                else if (Time.frameCount > releaseFrame) { mouseCaptured = false; releaseFrame = -1; }
+            }
+        }
+        internal static bool BlockGameMouse
+        {
+            get
+            {
+                if (instance == null) return false;
+                instance.UpdateMouseCapture();
+                return instance.PointerInsidePanel() || instance.mouseCaptured;
+            }
         }
 
         private void OnGUI()
@@ -78,7 +112,9 @@ namespace PortraitStatus
             buttonHoverTexture = Solid(new Color32(119, 62, 63, 255));
             trackTexture = Solid(new Color32(100, 103, 64, 255));
             thumbTexture = Solid(new Color32(203, 197, 130, 255));
-            panelStyle = new GUIStyle(GUI.skin.window); panelStyle.normal.background = panelTexture; panelStyle.padding = new RectOffset(0, 0, 0, 0);
+            panelStyle = new GUIStyle(GUI.skin.window); panelStyle.normal.background = panelTexture; panelStyle.onNormal.background = panelTexture;
+            panelStyle.active.background = panelTexture; panelStyle.onActive.background = panelTexture; panelStyle.focused.background = panelTexture; panelStyle.onFocused.background = panelTexture;
+            panelStyle.hover.background = panelTexture; panelStyle.onHover.background = panelTexture; panelStyle.padding = new RectOffset(0, 0, 0, 0);
             labelStyle = new GUIStyle(GUI.skin.label) { font = panelFont, fontSize = 20, alignment = TextAnchor.MiddleLeft };
             labelStyle.normal.textColor = new Color32(223, 218, 183, 255);
             titleStyle = new GUIStyle(labelStyle) { fontSize = 27, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
@@ -90,7 +126,7 @@ namespace PortraitStatus
             buttonStyle = new GUIStyle(GUI.skin.button) { font = panelFont, fontSize = 19, alignment = TextAnchor.MiddleCenter };
             buttonStyle.normal.background = buttonTexture; buttonStyle.hover.background = buttonHoverTexture; buttonStyle.active.background = buttonHoverTexture;
             buttonStyle.normal.textColor = buttonStyle.hover.textColor = buttonStyle.active.textColor = new Color32(235, 227, 170, 255);
-            trackStyle = new GUIStyle(GUI.skin.horizontalSlider); trackStyle.normal.background = trackTexture; trackStyle.fixedHeight = 6;
+            trackStyle = new GUIStyle(GUI.skin.horizontalSlider); trackStyle.normal.background = null; trackStyle.fixedHeight = 24;
             thumbStyle = new GUIStyle(GUI.skin.horizontalSliderThumb); thumbStyle.normal.background = thumbTexture; thumbStyle.fixedWidth = 16; thumbStyle.fixedHeight = 24;
         }
 
@@ -119,12 +155,47 @@ namespace PortraitStatus
             }
             GUI.Label(new Rect(38, 190, 300, 35), "状态数字大小", labelStyle);
             GUI.Label(new Rect(528, 190, 50, 35), FontSize.Value.ToString("0"), headingStyle);
+            GUI.DrawTexture(new Rect(40, 254, 535, 2), trackTexture);
             float size = Mathf.Round(GUI.HorizontalSlider(new Rect(40, 243, 535, 24), FontSize.Value, 10f, 28f, trackStyle, thumbStyle));
             if (size != FontSize.Value) FontSize.Value = size;
             GUI.Label(new Rect(38, 281, 530, 28), "F9 打开设置 · Esc 取消按键选择", mutedStyle);
             if (GUI.Button(new Rect(405, 325, 170, 42), "关闭", buttonStyle)) { panelOpen = false; capturingKey = false; }
             GUI.DragWindow(new Rect(0, 0, window.width, 58));
         }
+    }
+
+    [HarmonyPatch]
+    internal static class MouseInputPatch
+    {
+        private static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(InputManager), "GetMouseButton");
+            yield return AccessTools.Method(typeof(InputManager), "GetMouseButtonDown");
+            yield return AccessTools.Method(typeof(InputManager), "GetMouseButtonUp");
+        }
+        private static bool Prefix(ref bool __result)
+        {
+            if (!Plugin.BlockGameMouse) return true;
+            __result = false;
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(InputManager), "get_mouseScrollDelta")]
+    internal static class MouseScrollPatch
+    {
+        private static bool Prefix(ref Vector2 __result)
+        {
+            if (!Plugin.BlockGameMouse) return true;
+            __result = Vector2.zero;
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(UIManager), "IsPointerOverUI")]
+    internal static class PointerOverPanelPatch
+    {
+        private static void Postfix(ref bool __result) { if (Plugin.BlockGameMouse) __result = true; }
     }
 
     [HarmonyPatch(typeof(MageSelectWidget), "UpdateWithSelected")]
