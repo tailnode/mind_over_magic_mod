@@ -13,7 +13,7 @@ using View;
 
 namespace PortraitStatus
 {
-    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.4.0")]
+    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static bool Visible;
@@ -24,7 +24,7 @@ namespace PortraitStatus
         private bool capturingKey;
         private Rect window = new Rect(80, 80, 620, 390);
         private bool centered;
-        private GUIStyle panelStyle, titleStyle, headingStyle, labelStyle, mutedStyle, buttonStyle, trackStyle, thumbStyle, textStyle, itemStyle;
+        private GUIStyle panelStyle, titleStyle, headingStyle, labelStyle, mutedStyle, buttonStyle, trackStyle, thumbStyle, textStyle, itemStyle, checkStyle;
         private Texture2D panelTexture, borderTexture, headerTexture, buttonTexture, buttonHoverTexture, trackTexture, thumbTexture;
         private Font panelFont;
         private static Plugin instance;
@@ -39,6 +39,7 @@ namespace PortraitStatus
         private int editingIndex = -1;
         private string editText = "";
         private Vector2 todoScroll;
+        private int draggingIndex = -1, dropIndex = -1;
 
         private void Awake()
         {
@@ -94,7 +95,7 @@ namespace PortraitStatus
             }
             if (todoSchoolGuid == schoolGuid && todoData != null) return true;
             todoSchoolGuid = schoolGuid;
-            todos.Clear(); todoDataValid = true; editing = false; todoScroll = Vector2.zero;
+            todos.Clear(); todoDataValid = true; editing = false; todoScroll = Vector2.zero; draggingIndex = dropIndex = -1;
             string key = "School_" + BitConverter.ToString(Encoding.UTF8.GetBytes(schoolGuid)).Replace("-", "");
             todoData = Config.Bind("Todo by school", key, "", "Todo items for this school (encoded UTF-8).");
             LoadTodos();
@@ -190,6 +191,8 @@ namespace PortraitStatus
             textStyle.normal.textColor = textStyle.focused.textColor = new Color32(235, 227, 190, 255);
             textStyle.normal.background = textStyle.focused.background = panelTexture;
             itemStyle = new GUIStyle(labelStyle) { clipping = TextClipping.Clip };
+            checkStyle = new GUIStyle(labelStyle) { fontSize = 23, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            checkStyle.normal.textColor = new Color32(232, 224, 157, 255);
         }
 
         private void DrawSettings(int id)
@@ -258,16 +261,56 @@ namespace PortraitStatus
             Rect area = new Rect(35, 170, 550, 155);
             float contentHeight = Mathf.Max(area.height, todos.Count * 44f);
             todoScroll = GUI.BeginScrollView(area, todoScroll, new Rect(0, 0, 525, contentHeight));
+            int deleteIndex = -1, moveFrom = -1, moveTo = -1;
             for (int i = 0; i < todos.Count; i++)
             {
                 TodoItem item = todos[i]; float y = i * 44f;
-                if (GUI.Button(new Rect(0, y + 2, 42, 36), item.Done ? "✓" : "○", buttonStyle)) { item.Done = !item.Done; SaveTodos(); }
-                GUI.Label(new Rect(50, y + 2, 365, 36), item.Text, item.Done ? mutedStyle : itemStyle);
-                if (GUI.Button(new Rect(425, y + 2, 90, 36), "编辑", buttonStyle)) { editing = true; editingIndex = i; editText = item.Text; }
+                Rect handle = new Rect(0, y + 2, 30, 36);
+                GUI.Label(handle, "≡", checkStyle);
+                int dragControl = GUIUtility.GetControlID(FocusType.Passive);
+                Event ev = Event.current;
+                EventType dragEvent = ev.GetTypeForControl(dragControl);
+                if (dragEvent == EventType.MouseDown && ev.button == 0 && handle.Contains(ev.mousePosition))
+                {
+                    draggingIndex = dropIndex = i; GUIUtility.hotControl = dragControl; ev.Use();
+                }
+                else if (GUIUtility.hotControl == dragControl && draggingIndex == i && dragEvent == EventType.MouseDrag)
+                {
+                    dropIndex = Mathf.Clamp(Mathf.FloorToInt(ev.mousePosition.y / 44f), 0, todos.Count - 1); ev.Use();
+                }
+                else if (GUIUtility.hotControl == dragControl && draggingIndex == i && dragEvent == EventType.MouseUp && ev.button == 0)
+                {
+                    moveFrom = draggingIndex; moveTo = dropIndex; draggingIndex = dropIndex = -1; GUIUtility.hotControl = 0; ev.Use();
+                }
+                if (dropIndex == i && draggingIndex >= 0) GUI.DrawTexture(new Rect(0, y, 515, 2), thumbTexture);
+                Rect checkHit = new Rect(31, y + 2, 38, 36);
+                Rect checkBox = new Rect(38, y + 8, 24, 24);
+                GUI.DrawTexture(checkBox, borderTexture);
+                GUI.DrawTexture(new Rect(checkBox.x + 2, checkBox.y + 2, 20, 20), item.Done ? buttonTexture : panelTexture);
+                if (item.Done) GUI.Label(new Rect(checkBox.x - 1, checkBox.y - 2, 26, 27), "✓", checkStyle);
+                if (GUI.Button(checkHit, GUIContent.none, GUIStyle.none)) { item.Done = !item.Done; SaveTodos(); }
+                GUI.Label(new Rect(75, y + 2, 260, 36), item.Text, item.Done ? mutedStyle : itemStyle);
+                if (GUI.Button(new Rect(345, y + 2, 80, 36), "编辑", buttonStyle)) { editing = true; editingIndex = i; editText = item.Text; }
+                if (GUI.Button(new Rect(433, y + 2, 80, 36), "删除", buttonStyle)) deleteIndex = i;
             }
             GUI.EndScrollView();
+            if (deleteIndex >= 0)
+            {
+                todos.RemoveAt(deleteIndex);
+                if (editing && editingIndex == deleteIndex) { editing = false; editingIndex = -1; GUI.FocusControl(null); }
+                else if (editingIndex > deleteIndex) editingIndex--;
+                SaveTodos();
+            }
+            else if (moveFrom >= 0 && moveTo >= 0 && moveFrom != moveTo)
+            {
+                TodoItem moving = todos[moveFrom];
+                TodoItem editingItem = editingIndex >= 0 && editingIndex < todos.Count ? todos[editingIndex] : null;
+                todos.RemoveAt(moveFrom); todos.Insert(moveTo, moving);
+                if (editingItem != null) editingIndex = todos.IndexOf(editingItem);
+                SaveTodos();
+            }
             if (todos.Count == 0 && !editing) GUI.Label(new Rect(48, 195, 450, 35), "还没有待办事项。", mutedStyle);
-            GUI.Label(new Rect(38, 337, 350, 25), "点击圆圈切换完成状态", mutedStyle);
+            GUI.Label(new Rect(38, 337, 350, 25), "拖动 ≡ 排序 · 点击方框完成", mutedStyle);
             if (GUI.Button(new Rect(405, 329, 170, 42), "关闭", buttonStyle)) { panelOpen = false; editing = false; GUI.FocusControl(null); }
         }
     }
