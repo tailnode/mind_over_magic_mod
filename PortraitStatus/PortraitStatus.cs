@@ -11,7 +11,7 @@ using View;
 
 namespace PortraitStatus
 {
-    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.3.1")]
+    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.3.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static bool Visible;
@@ -127,7 +127,10 @@ namespace PortraitStatus
             buttonStyle.normal.background = buttonTexture; buttonStyle.hover.background = buttonHoverTexture; buttonStyle.active.background = buttonHoverTexture;
             buttonStyle.normal.textColor = buttonStyle.hover.textColor = buttonStyle.active.textColor = new Color32(235, 227, 170, 255);
             trackStyle = new GUIStyle(GUI.skin.horizontalSlider); trackStyle.normal.background = null; trackStyle.fixedHeight = 24;
-            thumbStyle = new GUIStyle(GUI.skin.horizontalSliderThumb); thumbStyle.normal.background = thumbTexture; thumbStyle.fixedWidth = 16; thumbStyle.fixedHeight = 24;
+            thumbStyle = new GUIStyle(GUI.skin.horizontalSliderThumb);
+            thumbStyle.normal.background = thumbTexture; thumbStyle.hover.background = thumbTexture; thumbStyle.active.background = thumbTexture; thumbStyle.focused.background = thumbTexture;
+            thumbStyle.onNormal.background = thumbTexture; thumbStyle.onHover.background = thumbTexture; thumbStyle.onActive.background = thumbTexture; thumbStyle.onFocused.background = thumbTexture;
+            thumbStyle.fixedWidth = 16; thumbStyle.fixedHeight = 24;
         }
 
         private void DrawSettings(int id)
