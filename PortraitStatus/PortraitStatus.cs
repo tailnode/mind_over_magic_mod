@@ -42,7 +42,6 @@ namespace PortraitStatus
         private int draggingIndex = -1, dropIndex = -1;
         private Rect statusWindow = new Rect(100, 80, 1000, 760);
         private bool statusCentered;
-        private Vector2 statusScroll;
         private readonly Dictionary<CharacterComponent, Sprite> portraits = new Dictionary<CharacterComponent, Sprite>();
         private readonly HashSet<CharacterComponent> portraitRequests = new HashSet<CharacterComponent>();
 
@@ -154,6 +153,8 @@ namespace PortraitStatus
             if (panelOpen) window = GUI.Window(1847291, window, DrawSettings, GUIContent.none, panelStyle);
             if (Visible)
             {
+                statusWindow.width = Screen.width / scale * 0.94f;
+                statusWindow.height = Screen.height / scale * 0.9f;
                 if (!statusCentered) { statusWindow.x = (Screen.width / scale - statusWindow.width) / 2; statusWindow.y = (Screen.height / scale - statusWindow.height) / 2; statusCentered = true; }
                 statusWindow = GUI.Window(1847292, statusWindow, DrawStatus, GUIContent.none, panelStyle);
             }
@@ -169,44 +170,59 @@ namespace PortraitStatus
             var characters = new List<CharacterComponent>();
             if (Simulation.Instance != null)
                 foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
-                    if (entry.Item1 != null && entry.Item1.Entity != null) characters.Add(entry.Item1);
-            int columns = characters.Count > 6 ? 2 : 1;
-            int rows = (characters.Count + columns - 1) / columns;
-            Rect area = new Rect(20, 70, 960, 670);
-            statusScroll = GUI.BeginScrollView(area, statusScroll, new Rect(0, 0, 930, Mathf.Max(670, rows * 100)));
+                    if (entry.Item1 != null && entry.Item1.Entity != null && !entry.Item1.Entity.HasComponent<GhostComponent>()) characters.Add(entry.Item1);
+            int rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 85) / 82));
+            int columns = Mathf.Max(1, (characters.Count + rows - 1) / rows);
+            float unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f));
+            if (unit < 1f) { rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 85) / (82 * unit))); columns = Mathf.Max(1, (characters.Count + rows - 1) / rows); unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f)); }
             for (int i = 0; i < characters.Count; i++)
             {
                 CharacterComponent character = characters[i];
-                float x = (i / rows) * 465, y = (i % rows) * 100;
+                float x = 15 + (i / rows) * 275 * unit, y = 70 + (i % rows) * 82 * unit;
                 if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
                 {
                     portraitRequests.Add(character);
                     CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (c != null && s != null) portraits[c] = s; }, false);
                 }
                 Sprite sprite;
+                if (UIResources.Instance != null) DrawSprite(new Rect(x, y, 65 * unit, 65 * unit), UIResources.Instance.Mageportraits_BackStaff);
                 if (portraits.TryGetValue(character, out sprite) && sprite != null && sprite.texture != null)
                 {
-                    Rect r = sprite.textureRect; Texture t = sprite.texture;
-                    GUI.DrawTextureWithTexCoords(new Rect(x, y, 78, 78), t, new Rect(r.x / t.width, r.y / t.height, r.width / t.width, r.height / t.height));
+                    DrawSprite(new Rect(x + 4 * unit, y, 57 * unit, 57 * unit), sprite);
                 }
-                GUI.Label(new Rect(x + 78, y, 150, 36), EntityUtils.GetDisplayName(character.Entity), itemStyle);
+                CharacterLevelComponent level; RoleComponent role;
+                if (character.Entity.TryGetComponent<RoleComponent>(out role) && UIResources.Instance != null)
+                {
+                    Color oldColor = GUI.color; GUI.color = UIGameColors.GetSkillColor(role.AttackSkill);
+                    DrawSprite(new Rect(x + 36 * unit, y + 39 * unit, 19 * unit, 19 * unit), UIResources.Instance.GetSkillIcons(role.AttackSkill));
+                    GUI.color = oldColor;
+                }
+                if (character.Entity.TryGetComponent<CharacterLevelComponent>(out level)) { mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(14 * unit)); GUI.Label(new Rect(x + 3 * unit, y + 40 * unit, 30 * unit, 20 * unit), level.Level.ToString(), mutedStyle); }
+                mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(13 * unit));
+                GUI.Label(new Rect(x, y + 60 * unit, 100 * unit, 20 * unit), EntityUtils.GetDisplayName(character.Entity), mutedStyle);
                 HitPointComponent hp; ManaComponent mana; NeedsComponent mood;
-                labelStyle.fontSize = Mathf.RoundToInt(FontSize.Value);
-                if (character.Entity.TryGetComponent<HitPointComponent>(out hp)) { GUI.Label(new Rect(x + 230, y, 220, 24), "生命  " + (int)hp.Amount + "/" + (int)hp.GetMax(), labelStyle); DrawStatusBar(x + 230, y + 24, hp.Amount, hp.GetMax(), Color.green); }
-                if (character.Entity.TryGetComponent<ManaComponent>(out mana)) { GUI.Label(new Rect(x + 230, y + 30, 220, 24), "法力  " + (int)mana.Amount + "/" + (int)mana.GetMax(), labelStyle); DrawStatusBar(x + 230, y + 54, mana.Amount, mana.GetMax(), Color.cyan); }
-                if (character.Entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { GUI.Label(new Rect(x + 230, y + 60, 220, 24), "信念  " + Mathf.RoundToInt(mood.Value * 100) + "%", labelStyle); DrawStatusBar(x + 230, y + 84, mood.Value, mood.MaxValue, new Color(0.8f, 0.7f, 0.35f)); }
-                labelStyle.fontSize = 20;
-                GUI.DrawTexture(new Rect(x, y + 96, 445, 1), borderTexture);
+                labelStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(FontSize.Value * 0.7f * unit));
+                float sx = x + 105 * unit;
+                if (character.Entity.TryGetComponent<HitPointComponent>(out hp)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)hp.Amount + "/" + (int)hp.GetMax(), labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, hp.Amount, hp.GetMax(), Color.green); }
+                if (character.Entity.TryGetComponent<ManaComponent>(out mana)) { GUI.Label(new Rect(sx, y + 25 * unit, 155 * unit, 19 * unit), "法力 " + (int)mana.Amount + "/" + (int)mana.GetMax(), labelStyle); DrawStatusBar(sx, y + 44 * unit, 135 * unit, mana.Amount, mana.GetMax(), Color.cyan); }
+                if (character.Entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(mood.Value * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, mood.Value, mood.MaxValue, new Color(0.8f, 0.7f, 0.35f)); }
             }
-            GUI.EndScrollView();
+            labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
             GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
         }
 
-        private void DrawStatusBar(float x, float y, float value, float maximum, Color color)
+        private static void DrawSprite(Rect destination, Sprite sprite)
         {
-            GUI.DrawTexture(new Rect(x, y, 200, 4), trackTexture);
+            if (sprite == null || sprite.texture == null) return;
+            Rect r = sprite.textureRect; Texture t = sprite.texture;
+            GUI.DrawTextureWithTexCoords(destination, t, new Rect(r.x / t.width, r.y / t.height, r.width / t.width, r.height / t.height));
+        }
+
+        private void DrawStatusBar(float x, float y, float width, float value, float maximum, Color color)
+        {
+            GUI.DrawTexture(new Rect(x, y, width, 3), trackTexture);
             Color previous = GUI.color; GUI.color = color;
-            GUI.DrawTexture(new Rect(x, y, 200 * (maximum > 0 ? Mathf.Clamp01(value / maximum) : 0), 4), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y, width * (maximum > 0 ? Mathf.Clamp01(value / maximum) : 0), 3), Texture2D.whiteTexture);
             GUI.color = previous;
         }
 
