@@ -19,6 +19,9 @@ namespace PortraitStatus
         internal static bool Visible;
         internal static ConfigEntry<KeyCode> ToggleKey;
         internal static ConfigEntry<float> FontSize;
+        private enum SortField { Conviction, Health, Mana, Level, Original }
+        private ConfigEntry<SortField> sortField;
+        private ConfigEntry<bool> sortDescending;
         private const KeyCode PanelKey = KeyCode.F9;
         private bool panelOpen;
         private bool capturingKey;
@@ -50,6 +53,8 @@ namespace PortraitStatus
             instance = this;
             ToggleKey = Config.Bind("Portrait status", "Toggle key", KeyCode.F10, "Key used to show or hide portrait status bars.");
             FontSize = Config.Bind("Portrait status", "Font size", 20f, new ConfigDescription("Status number font size.", new AcceptableValueRange<float>(10f, 28f)));
+            sortField = Config.Bind("Portrait status", "Sort field", SortField.Conviction, "Status overview sort field.");
+            sortDescending = Config.Bind("Portrait status", "Sort descending", false, "Sort from high to low when enabled.");
             var migrated = Config.Bind("General", "Updated defaults", false, "Tracks the one-time migration from the original defaults.");
             if (!migrated.Value)
             {
@@ -167,18 +172,30 @@ namespace PortraitStatus
             GUI.DrawTexture(new Rect(3, 3, statusWindow.width - 6, 55), headerTexture);
             GUI.Label(new Rect(10, 4, statusWindow.width - 20, 50), "角色状态", titleStyle);
             if (GUI.Button(new Rect(statusWindow.width - 90, 10, 70, 40), "关闭", buttonStyle)) Visible = false;
+            SortField[] fields = { SortField.Conviction, SortField.Health, SortField.Mana, SortField.Level, SortField.Original };
+            string[] names = { "信念", "生命", "法力", "等级", "原顺序" };
+            GUI.Label(new Rect(18, 60, 55, 32), "排序", mutedStyle);
+            for (int f = 0; f < fields.Length; f++)
+                if (GUI.Button(new Rect(75 + f * 95, 60, 90, 32), (sortField.Value == fields[f] ? "◆ " : "") + names[f], buttonStyle)) sortField.Value = fields[f];
+            if (GUI.Button(new Rect(555, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
             var characters = new List<CharacterComponent>();
             if (Simulation.Instance != null)
                 foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
                     if (entry.Item1 != null && entry.Item1.Entity != null && !entry.Item1.Entity.HasComponent<GhostComponent>()) characters.Add(entry.Item1);
-            int rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 85) / 82));
+            if (sortField.Value != SortField.Original)
+            {
+                var original = new Dictionary<CharacterComponent, int>();
+                for (int i = 0; i < characters.Count; i++) if (!original.ContainsKey(characters[i])) original.Add(characters[i], i);
+                characters.Sort((a, b) => CompareStatus(a, b, original));
+            }
+            int rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / 82));
             int columns = Mathf.Max(1, (characters.Count + rows - 1) / rows);
             float unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f));
-            if (unit < 1f) { rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 85) / (82 * unit))); columns = Mathf.Max(1, (characters.Count + rows - 1) / rows); unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f)); }
+            if (unit < 1f) { rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / (82 * unit))); columns = Mathf.Max(1, (characters.Count + rows - 1) / rows); unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f)); }
             for (int i = 0; i < characters.Count; i++)
             {
                 CharacterComponent character = characters[i];
-                float x = 15 + (i / rows) * 275 * unit, y = 70 + (i % rows) * 82 * unit;
+                float x = 15 + (i / rows) * 275 * unit, y = 105 + (i % rows) * 82 * unit;
                 if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
                 {
                     portraitRequests.Add(character);
@@ -209,6 +226,30 @@ namespace PortraitStatus
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
             GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
+        }
+
+        private int CompareStatus(CharacterComponent a, CharacterComponent b, Dictionary<CharacterComponent, int> original)
+        {
+            float av = StatusSortValue(a), bv = StatusSortValue(b);
+            bool missingA = float.IsNaN(av), missingB = float.IsNaN(bv);
+            if (missingA != missingB) return missingA ? 1 : -1;
+            int result = missingA ? 0 : av.CompareTo(bv);
+            if (sortDescending.Value) result = -result;
+            return result != 0 ? result : original[a].CompareTo(original[b]);
+        }
+
+        private float StatusSortValue(CharacterComponent character)
+        {
+            var entity = character.Entity;
+            HitPointComponent hp; ManaComponent mana; NeedsComponent mood; CharacterLevelComponent level;
+            switch (sortField.Value)
+            {
+                case SortField.Health: return entity.TryGetComponent<HitPointComponent>(out hp) && hp.GetMax() > 0 ? hp.Amount / hp.GetMax() : float.NaN;
+                case SortField.Mana: return entity.TryGetComponent<ManaComponent>(out mana) && mana.GetMax() > 0 ? mana.Amount / mana.GetMax() : float.NaN;
+                case SortField.Level: return entity.TryGetComponent<CharacterLevelComponent>(out level) ? level.Level : float.NaN;
+                case SortField.Conviction: return entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood) ? mood.Value : float.NaN;
+                default: return float.NaN;
+            }
         }
 
         private static void DrawSprite(Rect destination, Sprite sprite)
