@@ -40,6 +40,11 @@ namespace PortraitStatus
         private string editText = "";
         private Vector2 todoScroll;
         private int draggingIndex = -1, dropIndex = -1;
+        private Rect statusWindow = new Rect(100, 80, 1000, 760);
+        private bool statusCentered;
+        private Vector2 statusScroll;
+        private readonly Dictionary<CharacterComponent, Sprite> portraits = new Dictionary<CharacterComponent, Sprite>();
+        private readonly HashSet<CharacterComponent> portraitRequests = new HashSet<CharacterComponent>();
 
         private void Awake()
         {
@@ -112,10 +117,10 @@ namespace PortraitStatus
 
         private bool PointerInsidePanel()
         {
-            if (!panelOpen || !centered) return false;
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             Vector3 mouse = Input.mousePosition;
-            return window.Contains(new Vector2(mouse.x / scale, (Screen.height - mouse.y) / scale));
+            Vector2 position = new Vector2(mouse.x / scale, (Screen.height - mouse.y) / scale);
+            return (panelOpen && centered && window.Contains(position)) || (Visible && statusCentered && statusWindow.Contains(position));
         }
 
         private void UpdateMouseCapture()
@@ -140,14 +145,69 @@ namespace PortraitStatus
 
         private void OnGUI()
         {
-            if (!panelOpen) return;
+            if (!panelOpen && !Visible) return;
             EnsureStyles();
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             if (!centered) { window.x = (Screen.width / scale - window.width) / 2f; window.y = (Screen.height / scale - window.height) / 2f; centered = true; }
             Matrix4x4 previous = GUI.matrix;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-            window = GUI.Window(1847291, window, DrawSettings, GUIContent.none, panelStyle);
+            if (panelOpen) window = GUI.Window(1847291, window, DrawSettings, GUIContent.none, panelStyle);
+            if (Visible)
+            {
+                if (!statusCentered) { statusWindow.x = (Screen.width / scale - statusWindow.width) / 2; statusWindow.y = (Screen.height / scale - statusWindow.height) / 2; statusCentered = true; }
+                statusWindow = GUI.Window(1847292, statusWindow, DrawStatus, GUIContent.none, panelStyle);
+            }
             GUI.matrix = previous;
+        }
+
+        private void DrawStatus(int id)
+        {
+            GUI.DrawTexture(new Rect(0, 0, statusWindow.width, 2), borderTexture);
+            GUI.DrawTexture(new Rect(3, 3, statusWindow.width - 6, 55), headerTexture);
+            GUI.Label(new Rect(10, 4, statusWindow.width - 20, 50), "角色状态", titleStyle);
+            if (GUI.Button(new Rect(statusWindow.width - 90, 10, 70, 40), "关闭", buttonStyle)) Visible = false;
+            var characters = new List<CharacterComponent>();
+            if (Simulation.Instance != null)
+                foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
+                    if (entry.Item1 != null && entry.Item1.Entity != null) characters.Add(entry.Item1);
+            int columns = characters.Count > 6 ? 2 : 1;
+            int rows = (characters.Count + columns - 1) / columns;
+            Rect area = new Rect(20, 70, 960, 670);
+            statusScroll = GUI.BeginScrollView(area, statusScroll, new Rect(0, 0, 930, Mathf.Max(670, rows * 100)));
+            for (int i = 0; i < characters.Count; i++)
+            {
+                CharacterComponent character = characters[i];
+                float x = (i / rows) * 465, y = (i % rows) * 100;
+                if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
+                {
+                    portraitRequests.Add(character);
+                    CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (c != null && s != null) portraits[c] = s; }, false);
+                }
+                Sprite sprite;
+                if (portraits.TryGetValue(character, out sprite) && sprite != null && sprite.texture != null)
+                {
+                    Rect r = sprite.textureRect; Texture t = sprite.texture;
+                    GUI.DrawTextureWithTexCoords(new Rect(x, y, 78, 78), t, new Rect(r.x / t.width, r.y / t.height, r.width / t.width, r.height / t.height));
+                }
+                GUI.Label(new Rect(x + 78, y, 150, 36), EntityUtils.GetDisplayName(character.Entity), itemStyle);
+                HitPointComponent hp; ManaComponent mana; NeedsComponent mood;
+                labelStyle.fontSize = Mathf.RoundToInt(FontSize.Value);
+                if (character.Entity.TryGetComponent<HitPointComponent>(out hp)) { GUI.Label(new Rect(x + 230, y, 220, 24), "生命  " + (int)hp.Amount + "/" + (int)hp.GetMax(), labelStyle); DrawStatusBar(x + 230, y + 24, hp.Amount, hp.GetMax(), Color.green); }
+                if (character.Entity.TryGetComponent<ManaComponent>(out mana)) { GUI.Label(new Rect(x + 230, y + 30, 220, 24), "法力  " + (int)mana.Amount + "/" + (int)mana.GetMax(), labelStyle); DrawStatusBar(x + 230, y + 54, mana.Amount, mana.GetMax(), Color.cyan); }
+                if (character.Entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { GUI.Label(new Rect(x + 230, y + 60, 220, 24), "信念  " + Mathf.RoundToInt(mood.Value * 100) + "%", labelStyle); DrawStatusBar(x + 230, y + 84, mood.Value, mood.MaxValue, new Color(0.8f, 0.7f, 0.35f)); }
+                labelStyle.fontSize = 20;
+                GUI.DrawTexture(new Rect(x, y + 96, 445, 1), borderTexture);
+            }
+            GUI.EndScrollView();
+            GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
+        }
+
+        private void DrawStatusBar(float x, float y, float value, float maximum, Color color)
+        {
+            GUI.DrawTexture(new Rect(x, y, 200, 4), trackTexture);
+            Color previous = GUI.color; GUI.color = color;
+            GUI.DrawTexture(new Rect(x, y, 200 * (maximum > 0 ? Mathf.Clamp01(value / maximum) : 0), 4), Texture2D.whiteTexture);
+            GUI.color = previous;
         }
 
         private static Texture2D Solid(Color color)
@@ -366,7 +426,6 @@ namespace PortraitStatus
         private static void Postfix(ref bool __result) { if (Plugin.BlockGameMouse) __result = true; }
     }
 
-    [HarmonyPatch(typeof(MageSelectWidget), "UpdateWithSelected")]
     internal static class PortraitPatch
     {
         private sealed class Bars

@@ -1,8 +1,8 @@
 # Mind Over Magic: Portrait Status
 
-A BepInEx 5 plugin for the Windows Steam version of Mind Over Magic. It adds health, mana and conviction bars below character portraits.
+A BepInEx 5 plugin for the Windows Steam version of Mind Over Magic. It displays character portraits, health, mana and conviction in a separate status window.
 
-- The bars start hidden; F10 toggles them by default.
+- The status window starts hidden; F10 toggles it by default.
 - F9 opens the settings window, where the toggle key and numeric font size can be changed. Settings persist in BepInEx's configuration directory.
 - The 待办清单 tab supports adding, editing, deleting, reordering and marking tasks complete. Drag the ≡ handle to reorder. The list is stored in the plugin configuration separately for each school (identified by the game's school GUID). Manual and automatic saves of the same school share a list.
 - Restart the game after installing or updating the DLL.
