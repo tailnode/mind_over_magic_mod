@@ -47,6 +47,45 @@ namespace PortraitStatus
         private bool statusCentered;
         private readonly Dictionary<CharacterComponent, Sprite> portraits = new Dictionary<CharacterComponent, Sprite>();
         private readonly HashSet<CharacterComponent> portraitRequests = new HashSet<CharacterComponent>();
+        private sealed class StatusRow
+        {
+            public string Name; public int Order; public int? Level; public Sprite Portrait, SkillIcon; public Color SkillColor;
+            public float Health = float.NaN, HealthMax, Mana = float.NaN, ManaMax, Mood = float.NaN, MoodMax;
+        }
+        private List<StatusRow> statusRows = new List<StatusRow>();
+
+        internal static void CaptureStatus()
+        {
+            if (instance == null || !Visible || Simulation.Instance == null) return;
+            try { instance.RefreshStatus(); }
+            catch (Exception e) { instance.Logger.LogError("Status snapshot failed: " + e); }
+        }
+
+        private void RefreshStatus()
+        {
+            var next = new List<StatusRow>();
+            foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
+            {
+                CharacterComponent character = entry.Item1;
+                if (character == null || character.Entity == null || character.Entity.HasComponent<GhostComponent>()) continue;
+                var entity = character.Entity;
+                var row = new StatusRow { Name = EntityUtils.GetDisplayName(entity), Order = next.Count };
+                CharacterLevelComponent level; RoleComponent role; HitPointComponent hp; ManaComponent mana; NeedsComponent mood;
+                if (entity.TryGetComponent<CharacterLevelComponent>(out level)) row.Level = level.Level;
+                if (entity.TryGetComponent<RoleComponent>(out role) && UIResources.Instance != null) { row.SkillIcon = UIResources.Instance.GetSkillIcons(role.AttackSkill); row.SkillColor = UIGameColors.GetSkillColor(role.AttackSkill); }
+                if (entity.TryGetComponent<HitPointComponent>(out hp)) { row.Health = hp.Amount; row.HealthMax = hp.GetMax(); }
+                if (entity.TryGetComponent<ManaComponent>(out mana)) { row.Mana = mana.Amount; row.ManaMax = mana.GetMax(); }
+                if (entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { row.Mood = mood.Value; row.MoodMax = mood.MaxValue; }
+                if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
+                {
+                    portraitRequests.Add(character);
+                    CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (c != null && s != null) portraits[c] = s; }, false);
+                }
+                Sprite portrait; if (portraits.TryGetValue(character, out portrait)) row.Portrait = portrait;
+                next.Add(row);
+            }
+            statusRows = next;
+        }
 
         private void Awake()
         {
@@ -178,76 +217,50 @@ namespace PortraitStatus
             for (int f = 0; f < fields.Length; f++)
                 if (GUI.Button(new Rect(75 + f * 95, 60, 90, 32), (sortField.Value == fields[f] ? "◆ " : "") + names[f], buttonStyle)) sortField.Value = fields[f];
             if (GUI.Button(new Rect(555, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
-            var characters = new List<CharacterComponent>();
-            if (Simulation.Instance != null)
-                foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
-                    if (entry.Item1 != null && entry.Item1.Entity != null && !entry.Item1.Entity.HasComponent<GhostComponent>()) characters.Add(entry.Item1);
-            if (sortField.Value != SortField.Original)
-            {
-                var original = new Dictionary<CharacterComponent, int>();
-                for (int i = 0; i < characters.Count; i++) if (!original.ContainsKey(characters[i])) original.Add(characters[i], i);
-                characters.Sort((a, b) => CompareStatus(a, b, original));
-            }
+            var characters = new List<StatusRow>(statusRows);
+            if (sortField.Value != SortField.Original) characters.Sort(CompareStatus);
             int rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / 82));
             int columns = Mathf.Max(1, (characters.Count + rows - 1) / rows);
             float unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f));
             if (unit < 1f) { rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / (82 * unit))); columns = Mathf.Max(1, (characters.Count + rows - 1) / rows); unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f)); }
             for (int i = 0; i < characters.Count; i++)
             {
-                CharacterComponent character = characters[i];
+                StatusRow character = characters[i];
                 float x = 15 + (i / rows) * 275 * unit, y = 105 + (i % rows) * 82 * unit;
-                if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
-                {
-                    portraitRequests.Add(character);
-                    CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (c != null && s != null) portraits[c] = s; }, false);
-                }
-                Sprite sprite;
                 if (UIResources.Instance != null) DrawSprite(new Rect(x, y, 65 * unit, 65 * unit), UIResources.Instance.Mageportraits_BackStaff);
-                if (portraits.TryGetValue(character, out sprite) && sprite != null && sprite.texture != null)
-                {
-                    DrawSprite(new Rect(x + 4 * unit, y, 57 * unit, 57 * unit), sprite);
-                }
-                CharacterLevelComponent level; RoleComponent role;
-                if (character.Entity.TryGetComponent<RoleComponent>(out role) && UIResources.Instance != null)
-                {
-                    Color oldColor = GUI.color; GUI.color = UIGameColors.GetSkillColor(role.AttackSkill);
-                    DrawSprite(new Rect(x + 36 * unit, y + 39 * unit, 19 * unit, 19 * unit), UIResources.Instance.GetSkillIcons(role.AttackSkill));
-                    GUI.color = oldColor;
-                }
-                if (character.Entity.TryGetComponent<CharacterLevelComponent>(out level)) { mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(14 * unit)); GUI.Label(new Rect(x + 3 * unit, y + 40 * unit, 30 * unit, 20 * unit), level.Level.ToString(), mutedStyle); }
+                DrawSprite(new Rect(x + 4 * unit, y, 57 * unit, 57 * unit), character.Portrait);
+                if (character.SkillIcon != null) { Color old = GUI.color; GUI.color = character.SkillColor; DrawSprite(new Rect(x + 36 * unit, y + 39 * unit, 19 * unit, 19 * unit), character.SkillIcon); GUI.color = old; }
+                mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(14 * unit));
+                if (character.Level.HasValue) GUI.Label(new Rect(x + 3 * unit, y + 40 * unit, 30 * unit, 20 * unit), character.Level.Value.ToString(), mutedStyle);
                 mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(13 * unit));
-                GUI.Label(new Rect(x, y + 60 * unit, 100 * unit, 20 * unit), EntityUtils.GetDisplayName(character.Entity), mutedStyle);
-                HitPointComponent hp; ManaComponent mana; NeedsComponent mood;
+                GUI.Label(new Rect(x, y + 60 * unit, 100 * unit, 20 * unit), character.Name, mutedStyle);
                 labelStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(FontSize.Value * 0.7f * unit));
                 float sx = x + 105 * unit;
-                if (character.Entity.TryGetComponent<HitPointComponent>(out hp)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)hp.Amount + "/" + (int)hp.GetMax(), labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, hp.Amount, hp.GetMax(), Color.green); }
-                if (character.Entity.TryGetComponent<ManaComponent>(out mana)) { GUI.Label(new Rect(sx, y + 25 * unit, 155 * unit, 19 * unit), "法力 " + (int)mana.Amount + "/" + (int)mana.GetMax(), labelStyle); DrawStatusBar(sx, y + 44 * unit, 135 * unit, mana.Amount, mana.GetMax(), Color.cyan); }
-                if (character.Entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(mood.Value * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, mood.Value, mood.MaxValue, new Color(0.8f, 0.7f, 0.35f)); }
+                if (!float.IsNaN(character.Health)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)character.Health + "/" + (int)character.HealthMax, labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, character.Health, character.HealthMax, Color.green); }
+                if (!float.IsNaN(character.Mana)) { GUI.Label(new Rect(sx, y + 25 * unit, 155 * unit, 19 * unit), "法力 " + (int)character.Mana + "/" + (int)character.ManaMax, labelStyle); DrawStatusBar(sx, y + 44 * unit, 135 * unit, character.Mana, character.ManaMax, Color.cyan); }
+                if (!float.IsNaN(character.Mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(character.Mood * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, character.Mood, character.MoodMax, new Color(0.8f, 0.7f, 0.35f)); }
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
             GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
         }
 
-        private int CompareStatus(CharacterComponent a, CharacterComponent b, Dictionary<CharacterComponent, int> original)
+        private int CompareStatus(StatusRow a, StatusRow b)
         {
             float av = StatusSortValue(a), bv = StatusSortValue(b);
             bool missingA = float.IsNaN(av), missingB = float.IsNaN(bv);
             if (missingA != missingB) return missingA ? 1 : -1;
             int result = missingA ? 0 : av.CompareTo(bv);
             if (sortDescending.Value) result = -result;
-            return result != 0 ? result : original[a].CompareTo(original[b]);
+            return result != 0 ? result : a.Order.CompareTo(b.Order);
         }
-
-        private float StatusSortValue(CharacterComponent character)
+        private float StatusSortValue(StatusRow row)
         {
-            var entity = character.Entity;
-            HitPointComponent hp; ManaComponent mana; NeedsComponent mood; CharacterLevelComponent level;
             switch (sortField.Value)
             {
-                case SortField.Health: return entity.TryGetComponent<HitPointComponent>(out hp) && hp.GetMax() > 0 ? hp.Amount / hp.GetMax() : float.NaN;
-                case SortField.Mana: return entity.TryGetComponent<ManaComponent>(out mana) && mana.GetMax() > 0 ? mana.Amount / mana.GetMax() : float.NaN;
-                case SortField.Level: return entity.TryGetComponent<CharacterLevelComponent>(out level) ? level.Level : float.NaN;
-                case SortField.Conviction: return entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood) ? mood.Value : float.NaN;
+                case SortField.Health: return row.HealthMax > 0 ? row.Health / row.HealthMax : float.NaN;
+                case SortField.Mana: return row.ManaMax > 0 ? row.Mana / row.ManaMax : float.NaN;
+                case SortField.Level: return row.Level.HasValue ? row.Level.Value : float.NaN;
+                case SortField.Conviction: return row.Mood;
                 default: return float.NaN;
             }
         }
@@ -538,5 +551,14 @@ namespace PortraitStatus
             bars.Sanity.SetActive(hasNeed);
             if (hasNeed) bars.Sanity.Update(need);
         }
+    }
+}
+
+namespace PortraitStatus
+{
+    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_MageSelection), "Update")]
+    internal static class StatusSnapshotPatch
+    {
+        private static void Postfix() { Plugin.CaptureStatus(); }
     }
 }
