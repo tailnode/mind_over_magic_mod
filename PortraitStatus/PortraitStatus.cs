@@ -19,7 +19,7 @@ namespace PortraitStatus
         internal static bool Visible;
         internal static ConfigEntry<KeyCode> ToggleKey;
         internal static ConfigEntry<float> FontSize;
-        private enum SortField { Conviction, Health, Mana, Level, Original }
+        private enum SortField { Conviction, Health, Mana, Level, Original, TargetConviction }
         private ConfigEntry<SortField> sortField;
         private ConfigEntry<bool> sortDescending;
         private const KeyCode PanelKey = KeyCode.F9;
@@ -50,7 +50,7 @@ namespace PortraitStatus
         private sealed class StatusRow
         {
             public string Name; public int Order; public int? Level; public Sprite Portrait, SkillIcon; public Color SkillColor;
-            public float Health = float.NaN, HealthMax, Mana = float.NaN, ManaMax, Mood = float.NaN, MoodMax;
+            public float Health = float.NaN, HealthMax, Mana = float.NaN, ManaMax, Mood = float.NaN, MoodMax, MoodTarget = float.NaN;
         }
         private List<StatusRow> statusRows = new List<StatusRow>();
 
@@ -75,7 +75,7 @@ namespace PortraitStatus
                 if (entity.TryGetComponent<RoleComponent>(out role) && UIResources.Instance != null) { row.SkillIcon = UIResources.Instance.GetSkillIcons(role.AttackSkill); row.SkillColor = UIGameColors.GetSkillColor(role.AttackSkill); }
                 if (entity.TryGetComponent<HitPointComponent>(out hp)) { row.Health = hp.Amount; row.HealthMax = hp.GetMax(); }
                 if (entity.TryGetComponent<ManaComponent>(out mana)) { row.Mana = mana.Amount; row.ManaMax = mana.GetMax(); }
-                if (entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { row.Mood = mood.Value; row.MoodMax = mood.MaxValue; }
+                if (entity.TryGetComponent((NeedsComponent n) => n.Config.Category == NeedCategory.Mood, out mood)) { row.Mood = mood.Value; row.MoodMax = mood.MaxValue; row.MoodTarget = SanityBar.ComputeTargetValue(mood); }
                 if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
                 {
                     portraitRequests.Add(character);
@@ -211,12 +211,12 @@ namespace PortraitStatus
             GUI.DrawTexture(new Rect(3, 3, statusWindow.width - 6, 55), headerTexture);
             GUI.Label(new Rect(10, 4, statusWindow.width - 20, 50), "角色状态", titleStyle);
             if (GUI.Button(new Rect(statusWindow.width - 90, 10, 70, 40), "关闭", buttonStyle)) Visible = false;
-            SortField[] fields = { SortField.Conviction, SortField.Health, SortField.Mana, SortField.Level, SortField.Original };
-            string[] names = { "信念", "生命", "法力", "等级", "原顺序" };
+            SortField[] fields = { SortField.Conviction, SortField.TargetConviction, SortField.Health, SortField.Mana, SortField.Level, SortField.Original };
+            string[] names = { "信念", "目标信念", "生命", "法力", "等级", "原顺序" };
             GUI.Label(new Rect(18, 60, 55, 32), "排序", mutedStyle);
             for (int f = 0; f < fields.Length; f++)
                 if (GUI.Button(new Rect(75 + f * 95, 60, 90, 32), (sortField.Value == fields[f] ? "◆ " : "") + names[f], buttonStyle)) sortField.Value = fields[f];
-            if (GUI.Button(new Rect(555, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
+            if (GUI.Button(new Rect(650, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
             var characters = new List<StatusRow>(statusRows);
             if (sortField.Value != SortField.Original) characters.Sort(CompareStatus);
             int rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / 82));
@@ -238,7 +238,7 @@ namespace PortraitStatus
                 float sx = x + 105 * unit;
                 if (!float.IsNaN(character.Health)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)character.Health + "/" + (int)character.HealthMax, labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, character.Health, character.HealthMax, Color.green); }
                 if (!float.IsNaN(character.Mana)) { GUI.Label(new Rect(sx, y + 25 * unit, 155 * unit, 19 * unit), "法力 " + (int)character.Mana + "/" + (int)character.ManaMax, labelStyle); DrawStatusBar(sx, y + 44 * unit, 135 * unit, character.Mana, character.ManaMax, Color.cyan); }
-                if (!float.IsNaN(character.Mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(character.Mood * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, character.Mood, character.MoodMax, new Color(0.8f, 0.7f, 0.35f)); }
+                if (!float.IsNaN(character.Mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(character.Mood * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, character.Mood, character.MoodMax, new Color(0.8f, 0.7f, 0.35f)); if (!float.IsNaN(character.MoodTarget) && character.MoodMax > 0 && UIResources.Instance != null) { float tx = sx + 135 * unit * Mathf.Clamp01(character.MoodTarget / character.MoodMax); DrawSprite(new Rect(tx - 5 * unit, y + 69 * unit, 10 * unit, 10 * unit), UIResources.Instance.Selectedentity_Sanity_TargetArrow); } }
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
             GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
@@ -261,6 +261,7 @@ namespace PortraitStatus
                 case SortField.Mana: return row.ManaMax > 0 ? row.Mana / row.ManaMax : float.NaN;
                 case SortField.Level: return row.Level.HasValue ? row.Level.Value : float.NaN;
                 case SortField.Conviction: return row.Mood;
+                case SortField.TargetConviction: return row.MoodTarget;
                 default: return float.NaN;
             }
         }
