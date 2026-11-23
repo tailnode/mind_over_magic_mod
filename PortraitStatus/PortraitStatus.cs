@@ -225,14 +225,23 @@ namespace PortraitStatus
             if (GUI.Button(new Rect(650, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
             var characters = new List<StatusRow>(statusRows);
             if (sortField.Value != SortField.Original) characters.Sort(CompareStatus);
-            int rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / 100));
-            int columns = Mathf.Max(1, (characters.Count + rows - 1) / rows);
-            float unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f));
-            if (unit < 1f) { rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / (100 * unit))); columns = Mathf.Max(1, (characters.Count + rows - 1) / rows); unit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f)); }
+            float unit = 1f, rowHeight = 0f;
+            int rows = 1, columns = 1;
+            for (int pass = 0; pass < 8; pass++)
+            {
+                itemStyle.fontSize = Mathf.Max(8, Mathf.RoundToInt(13 * unit));
+                float textHeight = itemStyle.CalcSize(new GUIContent("正在睡觉 Ag")).y + 4f * unit;
+                rowHeight = Mathf.Max(100 * unit, 80 * unit + textHeight + 4 * unit);
+                rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / rowHeight));
+                columns = Mathf.Max(1, (characters.Count + rows - 1) / rows);
+                float nextUnit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f));
+                if (Mathf.Abs(nextUnit - unit) < 0.001f) break;
+                unit = Mathf.Min(unit, nextUnit);
+            }
             for (int i = 0; i < characters.Count; i++)
             {
                 StatusRow character = characters[i];
-                float x = 15 + (i / rows) * 275 * unit, y = 105 + (i % rows) * 100 * unit;
+                float x = 15 + (i / rows) * 275 * unit, y = 105 + (i % rows) * rowHeight;
                 if (UIResources.Instance != null) DrawSprite(new Rect(x, y, 65 * unit, 65 * unit), UIResources.Instance.Mageportraits_BackStaff);
                 DrawSprite(new Rect(x + 4 * unit, y, 57 * unit, 57 * unit), character.Portrait);
                 if (character.SkillIcon != null) { Color old = GUI.color; GUI.color = character.SkillColor; DrawSprite(new Rect(x + 36 * unit, y + 39 * unit, 19 * unit, 19 * unit), character.SkillIcon); GUI.color = old; }
@@ -251,7 +260,8 @@ namespace PortraitStatus
                     var activityContent = new GUIContent(character.Activity, character.Activity);
                     float availableWidth = 265 * unit;
                     while (itemStyle.fontSize > 6 && itemStyle.CalcSize(activityContent).x > availableWidth) itemStyle.fontSize--;
-                    GUI.Label(new Rect(x, y + 80 * unit, availableWidth, 18 * unit), activityContent, itemStyle);
+                    float activityHeight = Mathf.Min(rowHeight - 80 * unit, itemStyle.CalcSize(activityContent).y + 4 * unit);
+                    GUI.Label(new Rect(x, y + 80 * unit, availableWidth, activityHeight), activityContent, itemStyle);
                 }
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
