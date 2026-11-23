@@ -245,7 +245,14 @@ namespace PortraitStatus
                 if (!float.IsNaN(character.Health)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)character.Health + "/" + (int)character.HealthMax, labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, character.Health, character.HealthMax, Color.green); }
                 if (!float.IsNaN(character.Mana)) { GUI.Label(new Rect(sx, y + 25 * unit, 155 * unit, 19 * unit), "法力 " + (int)character.Mana + "/" + (int)character.ManaMax, labelStyle); DrawStatusBar(sx, y + 44 * unit, 135 * unit, character.Mana, character.ManaMax, Color.cyan); }
                 if (!float.IsNaN(character.Mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(character.Mood * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, character.Mood, character.MoodMax, new Color(0.8f, 0.7f, 0.35f)); if (!float.IsNaN(character.MoodTarget) && character.MoodMax > 0 && UIResources.Instance != null) { float tx = sx + 135 * unit * Mathf.Clamp01(character.MoodTarget / character.MoodMax); DrawSprite(new Rect(tx - 5 * unit, y + 69 * unit, 10 * unit, 10 * unit), UIResources.Instance.Selectedentity_Sanity_TargetArrow); } }
-                if (!string.IsNullOrEmpty(character.Activity)) { itemStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(13 * unit)); GUI.Label(new Rect(x, y + 80 * unit, 260 * unit, 18 * unit), "当前：" + character.Activity, itemStyle); }
+                if (!string.IsNullOrEmpty(character.Activity))
+                {
+                    itemStyle.fontSize = Mathf.Max(8, Mathf.RoundToInt(13 * unit));
+                    var activityContent = new GUIContent(character.Activity, character.Activity);
+                    float availableWidth = 265 * unit;
+                    while (itemStyle.fontSize > 6 && itemStyle.CalcSize(activityContent).x > availableWidth) itemStyle.fontSize--;
+                    GUI.Label(new Rect(x, y + 80 * unit, availableWidth, 18 * unit), activityContent, itemStyle);
+                }
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
             GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
