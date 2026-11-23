@@ -598,7 +598,11 @@ namespace PortraitStatus
                 var clear = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(panel);
                 var created = clear.Parent.AddChild(new KleiWidgets.ImageTextButtonWidget("布局"));
                 created.SetWidth(88f).StretchY();
-                created.AddOnClick(_ => Plugin.CompactInventory.Value = !Plugin.CompactInventory.Value);
+                created.AddOnClick(_ =>
+                {
+                    Plugin.CompactInventory.Value = !Plugin.CompactInventory.Value;
+                    if (Plugin.CompactInventory.Value) InventoryGridPatch.CollapseAll();
+                });
                 return created;
             });
             button.LabelWidget.SetText(Plugin.CompactInventory.Value ? "紧凑" : "列表");
@@ -612,6 +616,31 @@ namespace PortraitStatus
         private static readonly System.Reflection.FieldInfo CategoryField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_category");
         private static readonly System.Reflection.FieldInfo LabelField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_label");
         private static readonly System.Reflection.FieldInfo AmountField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_amountLabel");
+        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Entry, object> ClickHandlers = new ConditionalWeakTable<View.HUDPanel_Resources_Entry, object>();
+        internal static void CollapseAll()
+        {
+            if (View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
+            var lookup = View.ViewState.Instance.SimUISettings.ResourceExpandedLookup;
+            foreach (var key in new List<Model.ResourceCategory>(lookup.Keys)) lookup[key] = false;
+        }
+        private static void AttachExclusiveClick(View.HUDPanel_Resources_Entry entry)
+        {
+            ClickHandlers.GetValue(entry, widget =>
+            {
+                widget.AddOnClick(_ =>
+                {
+                    if (Plugin.CompactInventory == null || !Plugin.CompactInventory.Value || InputManager.GetKey(KeyCode.LeftShift) || InputManager.GetKey(KeyCode.RightShift)) return;
+                    var category = (Model.DefId<Model.ResourceCategoryDefinition>)CategoryField.GetValue(widget);
+                    if (category.IsInvalid() || View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
+                    var selected = category.GetDefinition().Category;
+                    var lookup = View.ViewState.Instance.SimUISettings.ResourceExpandedLookup;
+                    bool expanded;
+                    if (!lookup.TryGetValue(selected, out expanded) || !expanded) return;
+                    foreach (var key in new List<Model.ResourceCategory>(lookup.Keys)) if (!key.Equals(selected)) lookup[key] = false;
+                });
+                return new object();
+            });
+        }
         private sealed class Group { public View.HUDPanel_Resources_Entry Header; public readonly List<View.HUDPanel_Resources_Entry> Items = new List<View.HUDPanel_Resources_Entry>(); }
         private static bool IsCategory(View.HUDPanel_Resources_Entry entry)
         {
@@ -640,6 +669,7 @@ namespace PortraitStatus
                     if (entry == null) continue;
                     entry.SetIgnoreInLayout(false); entry.StretchX();
                     ((KleiWidgets.LabelWidget)LabelField.GetValue(entry)).SetFontSize(32f);
+                    ((KleiWidgets.LabelWidget)AmountField.GetValue(entry)).SetWidth(120f).SetFontSize(32f);
                 }
                 return;
             }
@@ -665,6 +695,7 @@ namespace PortraitStatus
                 for (int i = 0; i < count; i++)
                 {
                     var header = groups[first + i].Header;
+                    AttachExclusiveClick(header);
                     Place(header, i * cellWidth, y, cellWidth, headerHeight);
                     ((KleiWidgets.LabelWidget)AmountField.GetValue(header)).SetActive(false);
                     var label = (KleiWidgets.LabelWidget)LabelField.GetValue(header);
@@ -672,11 +703,22 @@ namespace PortraitStatus
                 }
                 y += headerHeight;
                 for (int i = 0; i < count; i++)
-                    foreach (var item in groups[first + i].Items)
+                {
+                    var items = groups[first + i].Items;
+                    for (int j = 0; j < items.Count; j += 2)
                     {
-                        float height = item.Height > 0 ? item.Height : headerHeight;
-                        Place(item, 0f, y, width, height); y += height;
+                        float height = items[j].Height > 0 ? items[j].Height : headerHeight;
+                        for (int k = 0; k < 2 && j + k < items.Count; k++)
+                        {
+                            var item = items[j + k];
+                            Place(item, k * width / 2f, y, width / 2f, height);
+                            var itemLabel = (KleiWidgets.LabelWidget)LabelField.GetValue(item);
+                            itemLabel.StretchX(35f, 65f).SetFontSize(24f);
+                            ((KleiWidgets.LabelWidget)AmountField.GetValue(item)).SetWidth(60f).SetFontSize(24f);
+                        }
+                        y += height;
                     }
+                }
             }
             layout.SetHeight(y);
         }
