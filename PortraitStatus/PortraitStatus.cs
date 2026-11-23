@@ -225,13 +225,16 @@ namespace PortraitStatus
             if (GUI.Button(new Rect(650, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
             var characters = new List<StatusRow>(statusRows);
             if (sortField.Value != SortField.Original) characters.Sort(CompareStatus);
-            float unit = 1f, rowHeight = 0f;
+            float unit = 1f, rowHeight = 0f, nameHeight = 0f, activityOffset = 0f;
             int rows = 1, columns = 1;
             for (int pass = 0; pass < 8; pass++)
             {
                 itemStyle.fontSize = Mathf.Max(8, Mathf.RoundToInt(13 * unit));
                 float textHeight = itemStyle.CalcSize(new GUIContent("正在睡觉 Ag")).y + 4f * unit;
-                rowHeight = Mathf.Max(100 * unit, 80 * unit + textHeight + 4 * unit);
+                mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(13 * unit));
+                nameHeight = mutedStyle.CalcSize(new GUIContent("角色名字 Ag")).y + 4f * unit;
+                activityOffset = 65f * unit + nameHeight + 2f * unit;
+                rowHeight = Mathf.Max(100 * unit, activityOffset + textHeight + 4 * unit);
                 rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / rowHeight));
                 columns = Mathf.Max(1, (characters.Count + rows - 1) / rows);
                 float nextUnit = Mathf.Min(1f, (statusWindow.width - 30) / (columns * 275f));
@@ -248,7 +251,7 @@ namespace PortraitStatus
                 mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(14 * unit));
                 if (character.Level.HasValue) GUI.Label(new Rect(x + 3 * unit, y + 40 * unit, 30 * unit, 20 * unit), character.Level.Value.ToString(), mutedStyle);
                 mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(13 * unit));
-                GUI.Label(new Rect(x, y + 60 * unit, 100 * unit, 20 * unit), character.Name, mutedStyle);
+                GUI.Label(new Rect(x, y + 65 * unit, 100 * unit, nameHeight), character.Name, mutedStyle);
                 labelStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(FontSize.Value * 0.7f * unit));
                 float sx = x + 105 * unit;
                 if (!float.IsNaN(character.Health)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)character.Health + "/" + (int)character.HealthMax, labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, character.Health, character.HealthMax, Color.green); }
@@ -260,8 +263,8 @@ namespace PortraitStatus
                     var activityContent = new GUIContent(character.Activity, character.Activity);
                     float availableWidth = 265 * unit;
                     while (itemStyle.fontSize > 6 && itemStyle.CalcSize(activityContent).x > availableWidth) itemStyle.fontSize--;
-                    float activityHeight = Mathf.Min(rowHeight - 80 * unit, itemStyle.CalcSize(activityContent).y + 4 * unit);
-                    GUI.Label(new Rect(x, y + 80 * unit, availableWidth, activityHeight), activityContent, itemStyle);
+                    float activityHeight = Mathf.Min(rowHeight - activityOffset, itemStyle.CalcSize(activityContent).y + 4 * unit);
+                    GUI.Label(new Rect(x, y + activityOffset, availableWidth, activityHeight), activityContent, itemStyle);
                 }
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
