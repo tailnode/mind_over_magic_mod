@@ -19,6 +19,7 @@ namespace PortraitStatus
         internal static bool Visible;
         internal static ConfigEntry<KeyCode> ToggleKey;
         internal static ConfigEntry<float> FontSize;
+        internal static ConfigEntry<bool> CompactInventory;
         private enum SortField { Conviction, Health, Mana, Level, Original, TargetConviction }
         private ConfigEntry<SortField> sortField;
         private ConfigEntry<bool> sortDescending;
@@ -98,6 +99,7 @@ namespace PortraitStatus
             instance = this;
             ToggleKey = Config.Bind("Portrait status", "Toggle key", KeyCode.F10, "Key used to show or hide portrait status bars.");
             FontSize = Config.Bind("Portrait status", "Font size", 20f, new ConfigDescription("Status number font size.", new AcceptableValueRange<float>(10f, 28f)));
+            CompactInventory = Config.Bind("Inventory", "Compact categories", false, "Show inventory categories in a compact grid.");
             sortField = Config.Bind("Portrait status", "Sort field", SortField.Conviction, "Status overview sort field.");
             sortDescending = Config.Bind("Portrait status", "Sort descending", false, "Sort from high to low when enabled.");
             var migrated = Config.Bind("General", "Updated defaults", false, "Tracks the one-time migration from the original defaults.");
@@ -584,6 +586,102 @@ namespace PortraitStatus
 
 namespace PortraitStatus
 {
+    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_Resources), "Update")]
+    internal static class InventoryTogglePatch
+    {
+        private static readonly ConditionalWeakTable<View.HUDPanel_Resources, KleiWidgets.ImageTextButtonWidget> Buttons = new ConditionalWeakTable<View.HUDPanel_Resources, KleiWidgets.ImageTextButtonWidget>();
+        private static void Postfix(View.HUDPanel_Resources __instance)
+        {
+            if (Plugin.CompactInventory == null) return;
+            var button = Buttons.GetValue(__instance, panel =>
+            {
+                var clear = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(panel);
+                var created = clear.Parent.AddChild(new KleiWidgets.ImageTextButtonWidget("布局"));
+                created.SetWidth(88f).StretchY();
+                created.AddOnClick(_ => Plugin.CompactInventory.Value = !Plugin.CompactInventory.Value);
+                return created;
+            });
+            button.LabelWidget.SetText(Plugin.CompactInventory.Value ? "紧凑" : "列表");
+        }
+    }
+
+    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_Resources_Category), "Update")]
+    internal static class InventoryGridPatch
+    {
+        private static readonly System.Reflection.FieldInfo LayoutField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Category), "_layout");
+        private static readonly System.Reflection.FieldInfo CategoryField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_category");
+        private static readonly System.Reflection.FieldInfo LabelField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_label");
+        private static readonly System.Reflection.FieldInfo AmountField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_amountLabel");
+        private sealed class Group { public View.HUDPanel_Resources_Entry Header; public readonly List<View.HUDPanel_Resources_Entry> Items = new List<View.HUDPanel_Resources_Entry>(); }
+        private static bool IsCategory(View.HUDPanel_Resources_Entry entry)
+        {
+            return !((Model.DefId<Model.ResourceCategoryDefinition>)CategoryField.GetValue(entry)).IsInvalid();
+        }
+        private static void Place(KleiWidgets.Widget widget, float x, float y, float width, float height)
+        {
+            widget.SetIgnoreInLayout(true);
+            var rect = widget.RectTransform;
+            rect.anchorMin = rect.anchorMax = new UnityEngine.Vector2(0f, 1f);
+            rect.pivot = new UnityEngine.Vector2(0f, 1f);
+            rect.anchoredPosition = new UnityEngine.Vector2(x, -y);
+            rect.sizeDelta = new UnityEngine.Vector2(width, height);
+        }
+        private static void Postfix(View.HUDPanel_Resources_Category __instance, string filter)
+        {
+            var layout = (KleiWidgets.VerticalLayoutContainer)LayoutField.GetValue(__instance);
+            if (layout == null) return;
+            bool compact = Plugin.CompactInventory != null && Plugin.CompactInventory.Value && string.IsNullOrWhiteSpace(filter);
+            if (!compact)
+            {
+                layout.SetAutofit(KleiWidgets.Widget.Axis.Vertical);
+                foreach (var child in layout.Children)
+                {
+                    var entry = child as View.HUDPanel_Resources_Entry;
+                    if (entry == null) continue;
+                    entry.SetIgnoreInLayout(false); entry.StretchX();
+                    ((KleiWidgets.LabelWidget)LabelField.GetValue(entry)).SetFontSize(32f);
+                }
+                return;
+            }
+            float width = layout.Width;
+            if (width < 100f) return;
+            var groups = new List<Group>(); Group current = null;
+            foreach (var child in layout.Children)
+            {
+                var entry = child as View.HUDPanel_Resources_Entry;
+                if (entry == null || !entry.ActiveSelf) continue;
+                if (IsCategory(entry)) { current = new Group { Header = entry }; groups.Add(current); }
+                else if (current != null) current.Items.Add(entry);
+            }
+            layout.SetAutofit(KleiWidgets.Widget.Axis.None);
+            const int columns = 4;
+            float cellWidth = width / columns, y = 0f;
+            for (int first = 0; first < groups.Count; first += columns)
+            {
+                int count = Math.Min(columns, groups.Count - first);
+                float headerHeight = 0f;
+                for (int i = 0; i < count; i++) headerHeight = Math.Max(headerHeight, groups[first + i].Header.Height);
+                if (headerHeight <= 0f) headerHeight = 48f;
+                for (int i = 0; i < count; i++)
+                {
+                    var header = groups[first + i].Header;
+                    Place(header, i * cellWidth, y, cellWidth, headerHeight);
+                    ((KleiWidgets.LabelWidget)AmountField.GetValue(header)).SetActive(false);
+                    var label = (KleiWidgets.LabelWidget)LabelField.GetValue(header);
+                    label.StretchX(28f, 2f).SetFontSize(21f);
+                }
+                y += headerHeight;
+                for (int i = 0; i < count; i++)
+                    foreach (var item in groups[first + i].Items)
+                    {
+                        float height = item.Height > 0 ? item.Height : headerHeight;
+                        Place(item, 0f, y, width, height); y += height;
+                    }
+            }
+            layout.SetHeight(y);
+        }
+    }
+
     [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_MageSelection), "Update")]
     internal static class StatusSnapshotPatch
     {
