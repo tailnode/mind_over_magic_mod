@@ -8,6 +8,6 @@ A BepInEx 5 plugin for the Windows Steam version of Mind Over Magic. It displays
 - The inventory search row has a 列表/紧凑 toggle. Compact mode displays category headings in four columns without totals; expanded items retain the game's normal entries. While searching, the original list layout is used so search results remain accessible.
 - Restart the game after installing or updating the DLL.
 
-The source is in `PortraitStatus/PortraitStatus.cs`. It references the installed game's managed assemblies and BepInEx 5, including Harmony. The local compiler response file contains machine-specific game paths and is intentionally not tracked. The game assemblies, BepInEx, the decompiler, build outputs and generated files are not included in this repository.
+The source is organized by feature in `PortraitStatus/`. Run `./PortraitStatus/build.ps1` from PowerShell to compile against the installed game's managed assemblies and BepInEx 5; use `-GameDir` if installed elsewhere. The generated response file is machine-specific and not tracked. Game assemblies, BepInEx, decompiler, build outputs and generated files are not included in this repository.
 
 The default numeric font size is 20. Existing customized values are preserved when upgrading. New functionality should be verified in-game, including Chinese input and settings persistence.

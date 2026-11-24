@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Text;
+using BepInEx;
+using BepInEx.Configuration;
+using InputManager = CommonSpark.InputManager;
+using HarmonyLib;
+using KleiWidgets;
+using Model;
+using UnityEngine;
+using View;
+
+namespace PortraitStatus
+{
+    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_Resources), "Update")]
+    internal static class InventoryTogglePatch
+    {
+        private static readonly ConditionalWeakTable<View.HUDPanel_Resources, KleiWidgets.ImageTextButtonWidget> Buttons = new ConditionalWeakTable<View.HUDPanel_Resources, KleiWidgets.ImageTextButtonWidget>();
+        private static void Postfix(View.HUDPanel_Resources __instance)
+        {
+            if (Plugin.CompactInventory == null) return;
+            var button = Buttons.GetValue(__instance, panel =>
+            {
+                var clear = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(panel);
+                var created = clear.Parent.AddChild(new KleiWidgets.ImageTextButtonWidget("布局"));
+                created.SetWidth(88f).StretchY();
+                created.AddOnClick(_ =>
+                {
+                    Plugin.CompactInventory.Value = !Plugin.CompactInventory.Value;
+                    if (Plugin.CompactInventory.Value) InventoryGridPatch.CollapseAll();
+                });
+                return created;
+            });
+            button.LabelWidget.SetText(Plugin.CompactInventory.Value ? "紧凑" : "列表");
+        }
+    }
+
+    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_Resources_Category), "Update")]
+    internal static class InventoryGridPatch
+    {
+        private static readonly System.Reflection.FieldInfo LayoutField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Category), "_layout");
+        private static readonly System.Reflection.FieldInfo CategoryField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_category");
+        private static readonly System.Reflection.FieldInfo LabelField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_label");
+        private static readonly System.Reflection.FieldInfo AmountField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_amountLabel");
+        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Entry, object> ClickHandlers = new ConditionalWeakTable<View.HUDPanel_Resources_Entry, object>();
+        internal static void CollapseAll()
+        {
+            if (View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
+            var lookup = View.ViewState.Instance.SimUISettings.ResourceExpandedLookup;
+            foreach (var key in new List<Model.ResourceCategory>(lookup.Keys)) lookup[key] = false;
+        }
+        private static void AttachExclusiveClick(View.HUDPanel_Resources_Entry entry)
+        {
+            ClickHandlers.GetValue(entry, widget =>
+            {
+                widget.AddOnClick(_ =>
+                {
+                    if (Plugin.CompactInventory == null || !Plugin.CompactInventory.Value || InputManager.GetKey(KeyCode.LeftShift) || InputManager.GetKey(KeyCode.RightShift)) return;
+                    var category = (Model.DefId<Model.ResourceCategoryDefinition>)CategoryField.GetValue(widget);
+                    if (category.IsInvalid() || View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
+                    var selected = category.GetDefinition().Category;
+                    var lookup = View.ViewState.Instance.SimUISettings.ResourceExpandedLookup;
+                    bool expanded;
+                    if (!lookup.TryGetValue(selected, out expanded) || !expanded) return;
+                    foreach (var key in new List<Model.ResourceCategory>(lookup.Keys)) if (!key.Equals(selected)) lookup[key] = false;
+                });
+                return new object();
+            });
+        }
+        private sealed class Group { public View.HUDPanel_Resources_Entry Header; public readonly List<View.HUDPanel_Resources_Entry> Items = new List<View.HUDPanel_Resources_Entry>(); }
+        private static bool IsCategory(View.HUDPanel_Resources_Entry entry)
+        {
+            return !((Model.DefId<Model.ResourceCategoryDefinition>)CategoryField.GetValue(entry)).IsInvalid();
+        }
+        private static void Place(KleiWidgets.Widget widget, float x, float y, float width, float height)
+        {
+            widget.SetIgnoreInLayout(true);
+            var rect = widget.RectTransform;
+            rect.anchorMin = rect.anchorMax = new UnityEngine.Vector2(0f, 1f);
+            rect.pivot = new UnityEngine.Vector2(0f, 1f);
+            rect.anchoredPosition = new UnityEngine.Vector2(x, -y);
+            rect.sizeDelta = new UnityEngine.Vector2(width, height);
+        }
+        private static void Postfix(View.HUDPanel_Resources_Category __instance, string filter)
+        {
+            var layout = (KleiWidgets.VerticalLayoutContainer)LayoutField.GetValue(__instance);
+            if (layout == null) return;
+            bool compact = Plugin.CompactInventory != null && Plugin.CompactInventory.Value && string.IsNullOrWhiteSpace(filter);
+            if (!compact)
+            {
+                layout.SetAutofit(KleiWidgets.Widget.Axis.Vertical);
+                foreach (var child in layout.Children)
+                {
+                    var entry = child as View.HUDPanel_Resources_Entry;
+                    if (entry == null) continue;
+                    entry.SetIgnoreInLayout(false); entry.StretchX();
+                    ((KleiWidgets.LabelWidget)LabelField.GetValue(entry)).SetFontSize(32f);
+                    ((KleiWidgets.LabelWidget)AmountField.GetValue(entry)).SetWidth(120f).SetFontSize(32f);
+                }
+                return;
+            }
+            float width = layout.Width;
+            if (width < 100f) return;
+            var groups = new List<Group>(); Group current = null;
+            foreach (var child in layout.Children)
+            {
+                var entry = child as View.HUDPanel_Resources_Entry;
+                if (entry == null || !entry.ActiveSelf) continue;
+                if (IsCategory(entry)) { current = new Group { Header = entry }; groups.Add(current); }
+                else if (current != null) current.Items.Add(entry);
+            }
+            layout.SetAutofit(KleiWidgets.Widget.Axis.None);
+            const int columns = 4;
+            float cellWidth = width / columns, y = 0f;
+            for (int first = 0; first < groups.Count; first += columns)
+            {
+                int count = Math.Min(columns, groups.Count - first);
+                float headerHeight = 0f;
+                for (int i = 0; i < count; i++) headerHeight = Math.Max(headerHeight, groups[first + i].Header.Height);
+                if (headerHeight <= 0f) headerHeight = 48f;
+                for (int i = 0; i < count; i++)
+                {
+                    var header = groups[first + i].Header;
+                    AttachExclusiveClick(header);
+                    Place(header, i * cellWidth, y, cellWidth, headerHeight);
+                    ((KleiWidgets.LabelWidget)AmountField.GetValue(header)).SetActive(false);
+                    var label = (KleiWidgets.LabelWidget)LabelField.GetValue(header);
+                    label.StretchX(28f, 2f).SetFontSize(21f);
+                }
+                y += headerHeight;
+                for (int i = 0; i < count; i++)
+                {
+                    var items = groups[first + i].Items;
+                    for (int j = 0; j < items.Count; j += 2)
+                    {
+                        float height = items[j].Height > 0 ? items[j].Height : headerHeight;
+                        for (int k = 0; k < 2 && j + k < items.Count; k++)
+                        {
+                            var item = items[j + k];
+                            Place(item, k * width / 2f, y, width / 2f, height);
+                            var itemLabel = (KleiWidgets.LabelWidget)LabelField.GetValue(item);
+                            itemLabel.StretchX(35f, 65f).SetFontSize(24f);
+                            ((KleiWidgets.LabelWidget)AmountField.GetValue(item)).SetWidth(60f).SetFontSize(24f);
+                        }
+                        y += height;
+                    }
+                }
+            }
+            layout.SetHeight(y);
+        }
+    }
+
+}

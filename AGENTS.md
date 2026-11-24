@@ -4,20 +4,20 @@ This repository contains a Windows Steam mod for Mind Over Magic. The user prefe
 
 ## Project structure
 
-- `PortraitStatus/PortraitStatus.cs` is the BepInEx 5 plugin, portrait UI patches and settings panel. The plugin ID is `local.portraitstatus`.
+- `PortraitStatus/` contains the BepInEx 5 plugin, split into status, settings, todo, crafting, input and inventory modules. The plugin ID is `local.portraitstatus`.
 - The game installation is currently `D:\Program Files (x86)\Steam\steamapps\common\MindOverMagic`. Its managed DLLs are in `mindovermagic_Data\Managed`; BepInEx libraries are in `BepInEx\core`. Check that these paths still exist before relying on them.
 - The installed plugin is `BepInEx\plugins\PortraitStatus\PortraitStatus.dll` under the game directory. Game files are outside the writable workspace and modifying them requires the appropriate sandbox approval.
 - `.dotnet`, `ilspy`, `inspector`, generated DLLs and `PortraitStatus/build.rsp` are local tools or build artifacts and are ignored. Do not commit game assemblies, generated files or user configuration.
 
 ## Development
 
-- The existing local build uses the installed .NET SDK's Roslyn compiler and game-managed DLL references. When `PortraitStatus/build.rsp` exists, run from the repository root, adjusting the SDK version if necessary:
+- The build script uses the installed .NET SDK's Roslyn compiler and game-managed DLL references. Run from the repository root; supply `-GameDir` if the game is installed elsewhere:
 
   ```powershell
-  dotnet 'C:\Program Files\dotnet\sdk\10.0.403\Roslyn\bincore\csc.dll' '@PortraitStatus\build.rsp'
+  .\PortraitStatus\build.ps1
   ```
 
-- If the response file is absent, recreate it locally with `/nostdlib+`, `/target:library`, the plugin source and output path, references to the game's managed DLLs, and references to `BepInEx.dll` and `0Harmony.dll` in `BepInEx\core`. Do not commit the machine-specific response file. Compile against the game's managed assemblies, not an arbitrary modern .NET runtime.
+- The build script generates the ignored, machine-specific response file and compiles against the game's managed assemblies, not an arbitrary modern .NET runtime.
 - The status bars start hidden; F10 is the default toggle and F9 opens settings. The panel is intended to host future features. Persist user preferences through BepInEx configuration and preserve custom settings when changing defaults or migrating configuration.
 - Keep the Chinese panel legible and consistent with the game's dark, muted-gold and burgundy style. Test GUI states including hover, focus and drag. Keep clicks, drags and scrolling on the panel from reaching the game; changes to input handling must not block normal play outside it.
 - Game classes and layouts can change with updates. Inspect the installed assemblies before patching game behavior, and keep Harmony patches narrow. `inspector` and `ilspy` may be present locally but are not repository dependencies.
