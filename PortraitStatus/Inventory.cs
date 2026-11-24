@@ -44,6 +44,8 @@ namespace PortraitStatus
         private static readonly System.Reflection.FieldInfo LabelField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_label");
         private static readonly System.Reflection.FieldInfo AmountField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_amountLabel");
         private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Entry, object> ClickHandlers = new ConditionalWeakTable<View.HUDPanel_Resources_Entry, object>();
+        private sealed class LayoutState { public bool WasCompact; }
+        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Category, LayoutState> LayoutStates = new ConditionalWeakTable<View.HUDPanel_Resources_Category, LayoutState>();
         internal static void CollapseAll()
         {
             if (View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
@@ -86,9 +88,11 @@ namespace PortraitStatus
         {
             var layout = (KleiWidgets.VerticalLayoutContainer)LayoutField.GetValue(__instance);
             if (layout == null) return;
+            var state = LayoutStates.GetValue(__instance, _ => new LayoutState());
             bool compact = Plugin.CompactInventory != null && Plugin.CompactInventory.Value && string.IsNullOrWhiteSpace(filter);
             if (!compact)
             {
+                if (!state.WasCompact) return;
                 layout.SetAutofit(KleiWidgets.Widget.Axis.Vertical);
                 foreach (var child in layout.Children)
                 {
@@ -98,10 +102,15 @@ namespace PortraitStatus
                     ((KleiWidgets.LabelWidget)LabelField.GetValue(entry)).SetFontSize(32f);
                     ((KleiWidgets.LabelWidget)AmountField.GetValue(entry)).SetWidth(120f).SetFontSize(32f);
                 }
+                layout.NeedsLayoutUpdate = true;
+                layout.NeedsFitContentUpdate = true;
+                __instance.NeedsFitContentUpdate = true;
+                state.WasCompact = false;
                 return;
             }
             float width = layout.Width;
             if (width < 100f) return;
+            state.WasCompact = true;
             var groups = new List<Group>(); Group current = null;
             foreach (var child in layout.Children)
             {
