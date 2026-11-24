@@ -20,6 +20,10 @@ namespace PortraitStatus
         private static void Postfix(View.HUDPanel_Resources __instance)
         {
             if (Plugin.CompactInventory == null) return;
+            var clearButton = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(__instance);
+            if (clearButton == null || clearButton.Parent == null) return;
+            KleiWidgets.ImageTextButtonWidget previous;
+            if (Buttons.TryGetValue(__instance, out previous) && !clearButton.Parent.Children.Contains(previous)) Buttons.Remove(__instance);
             var button = Buttons.GetValue(__instance, panel =>
             {
                 var clear = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(panel);
@@ -43,7 +47,8 @@ namespace PortraitStatus
         private static readonly System.Reflection.FieldInfo CategoryField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_category");
         private static readonly System.Reflection.FieldInfo LabelField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_label");
         private static readonly System.Reflection.FieldInfo AmountField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_amountLabel");
-        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Entry, object> ClickHandlers = new ConditionalWeakTable<View.HUDPanel_Resources_Entry, object>();
+        private sealed class ClickState { public bool CompactHeader; }
+        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Entry, ClickState> ClickHandlers = new ConditionalWeakTable<View.HUDPanel_Resources_Entry, ClickState>();
         private sealed class LayoutState { public bool WasCompact; }
         private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Category, LayoutState> LayoutStates = new ConditionalWeakTable<View.HUDPanel_Resources_Category, LayoutState>();
         internal static void CollapseAll()
@@ -54,21 +59,25 @@ namespace PortraitStatus
         }
         private static void AttachExclusiveClick(View.HUDPanel_Resources_Entry entry)
         {
-            ClickHandlers.GetValue(entry, widget =>
+            var state = ClickHandlers.GetValue(entry, widget =>
             {
+                var clickState = new ClickState();
                 widget.AddOnClick(_ =>
                 {
-                    if (Plugin.CompactInventory == null || !Plugin.CompactInventory.Value || InputManager.GetKey(KeyCode.LeftShift) || InputManager.GetKey(KeyCode.RightShift)) return;
+                    if (!clickState.CompactHeader || Plugin.CompactInventory == null || !Plugin.CompactInventory.Value || InputManager.GetKey(KeyCode.LeftShift) || InputManager.GetKey(KeyCode.RightShift)) return;
                     var category = (Model.DefId<Model.ResourceCategoryDefinition>)CategoryField.GetValue(widget);
                     if (category.IsInvalid() || View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
-                    var selected = category.GetDefinition().Category;
+                    var definition = category.GetDefinition();
+                    if (definition == null) return;
+                    var selected = definition.Category;
                     var lookup = View.ViewState.Instance.SimUISettings.ResourceExpandedLookup;
                     bool expanded;
                     if (!lookup.TryGetValue(selected, out expanded) || !expanded) return;
                     foreach (var key in new List<Model.ResourceCategory>(lookup.Keys)) if (!key.Equals(selected)) lookup[key] = false;
                 });
-                return new object();
+                return clickState;
             });
+            state.CompactHeader = true;
         }
         private sealed class Group { public View.HUDPanel_Resources_Entry Header; public readonly List<View.HUDPanel_Resources_Entry> Items = new List<View.HUDPanel_Resources_Entry>(); }
         private static bool IsCategory(View.HUDPanel_Resources_Entry entry)
@@ -90,6 +99,12 @@ namespace PortraitStatus
             if (layout == null) return;
             var state = LayoutStates.GetValue(__instance, _ => new LayoutState());
             bool compact = Plugin.CompactInventory != null && Plugin.CompactInventory.Value && string.IsNullOrWhiteSpace(filter);
+            foreach (var child in layout.Children)
+            {
+                var existing = child as View.HUDPanel_Resources_Entry;
+                ClickState clickState;
+                if (existing != null && ClickHandlers.TryGetValue(existing, out clickState)) clickState.CompactHeader = false;
+            }
             if (!compact)
             {
                 if (!state.WasCompact) return;
