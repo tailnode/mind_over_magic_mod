@@ -54,9 +54,9 @@ namespace PortraitStatus
             if (panelOpen) window = GUI.Window(1847291, window, DrawSettings, GUIContent.none, panelStyle);
             if (Visible)
             {
-                statusWindow.width = Screen.width / scale * 0.94f;
+                statusWindow.width = Screen.width / scale * 0.48f;
                 statusWindow.height = Screen.height / scale * 0.9f;
-                if (!statusCentered) { statusWindow.x = (Screen.width / scale - statusWindow.width) / 2; statusWindow.y = (Screen.height / scale - statusWindow.height) / 2; statusCentered = true; }
+                if (!statusCentered) { statusWindow.x = Screen.width / scale - statusWindow.width - 10f; statusWindow.y = (Screen.height / scale - statusWindow.height) / 2; statusCentered = true; }
                 statusWindow = GUI.Window(1847292, statusWindow, DrawStatus, GUIContent.none, panelStyle);
             }
             GUI.matrix = previous;

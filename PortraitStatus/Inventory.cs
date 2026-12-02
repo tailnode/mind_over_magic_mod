@@ -114,8 +114,10 @@ namespace PortraitStatus
                     var entry = child as View.HUDPanel_Resources_Entry;
                     if (entry == null) continue;
                     entry.SetIgnoreInLayout(false); entry.StretchX();
-                    ((KleiWidgets.LabelWidget)LabelField.GetValue(entry)).SetFontSize(32f);
-                    ((KleiWidgets.LabelWidget)AmountField.GetValue(entry)).SetWidth(120f).SetFontSize(32f);
+                    var label = (KleiWidgets.LabelWidget)LabelField.GetValue(entry);
+                    var amount = (KleiWidgets.LabelWidget)AmountField.GetValue(entry);
+                    label.SetIgnoreInLayout(false); label.StretchY().StretchX(44f, 120f); label.SetFontSize(32f);
+                    amount.SetIgnoreInLayout(false); amount.StretchY().SetWidth(120f).Right(8f); amount.SetFontSize(32f).SetTextAlignment(TMPro.TextAlignmentOptions.Right);
                 }
                 layout.NeedsLayoutUpdate = true;
                 layout.NeedsFitContentUpdate = true;
@@ -150,7 +152,7 @@ namespace PortraitStatus
                     Place(header, i * cellWidth, y, cellWidth, headerHeight);
                     ((KleiWidgets.LabelWidget)AmountField.GetValue(header)).SetActive(false);
                     var label = (KleiWidgets.LabelWidget)LabelField.GetValue(header);
-                    label.StretchX(28f, 2f).SetFontSize(21f);
+                    label.SetIgnoreInLayout(false); label.StretchY().StretchX(28f, 2f); label.SetFontSize(21f);
                 }
                 y += headerHeight;
                 for (int i = 0; i < count; i++)
@@ -164,8 +166,21 @@ namespace PortraitStatus
                             var item = items[j + k];
                             Place(item, k * width / 2f, y, width / 2f, height);
                             var itemLabel = (KleiWidgets.LabelWidget)LabelField.GetValue(item);
-                            itemLabel.StretchX(35f, 65f).SetFontSize(24f);
-                            ((KleiWidgets.LabelWidget)AmountField.GetValue(item)).SetWidth(60f).SetFontSize(24f);
+                            var amount = (KleiWidgets.LabelWidget)AmountField.GetValue(item);
+                            float available = width / 2f - 43f;
+                            float fontSize = 24f;
+                            float nameWidth, amountWidth;
+                            do
+                            {
+                                itemLabel.SetFontSize(fontSize); amount.SetFontSize(fontSize);
+                                nameWidth = itemLabel.TMProComponent.GetPreferredValues(itemLabel.Text).x;
+                                amountWidth = amount.TMProComponent.GetPreferredValues(amount.Text).x;
+                                if (nameWidth + amountWidth + 8f <= available || fontSize <= 10f) break;
+                                fontSize -= 1f;
+                            } while (true);
+                            Place(itemLabel, 35f, 0f, nameWidth + 2f, height);
+                            Place(amount, 35f + nameWidth + 6f, 0f, amountWidth + 4f, height);
+                            amount.SetTextAlignment(TMPro.TextAlignmentOptions.Left);
                         }
                         y += height;
                     }

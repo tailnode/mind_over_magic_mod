@@ -18,4 +18,10 @@ namespace PortraitStatus
     {
         private static void Postfix() { Plugin.CaptureStatus(); }
     }
+
+    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_SelectedEntity), "Update")]
+    internal static class OpenNativeStatusPatch
+    {
+        private static void Postfix(View.HUDPanel_SelectedEntity __instance) { Plugin.OpenPendingNativeStatus(__instance); }
+    }
 }

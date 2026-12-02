@@ -30,7 +30,7 @@ namespace PortraitStatus
                 CharacterComponent character = entry.Item1;
                 if (character == null || character.Entity == null || character.Entity.HasComponent<GhostComponent>()) continue;
                 var entity = character.Entity;
-                var row = new StatusRow { Name = EntityUtils.GetDisplayName(entity), Order = next.Count };
+                var row = new StatusRow { Character = character, Name = EntityUtils.GetDisplayName(entity), Order = next.Count };
                 CharacterLevelComponent level; RoleComponent role; HitPointComponent hp; ManaComponent mana; NeedsComponent mood;
                 if (entity.TryGetComponent<CharacterLevelComponent>(out level)) row.Level = level.Level;
                 if (entity.TryGetComponent<RoleComponent>(out role) && UIResources.Instance != null) { row.SkillIcon = UIResources.Instance.GetSkillIcons(role.AttackSkill); row.SkillColor = UIGameColors.GetSkillColor(role.AttackSkill); }
@@ -46,7 +46,8 @@ namespace PortraitStatus
                 if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
                 {
                     portraitRequests.Add(character);
-                    CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (c != null && s != null) portraits[c] = s; }, false);
+                    string requestedSchool = statusSchoolGuid;
+                    CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (requestedSchool == statusSchoolGuid && c != null && s != null) portraits[c] = s; }, false);
                 }
                 Sprite portrait; if (portraits.TryGetValue(character, out portrait)) row.Portrait = portrait;
                 next.Add(row);
@@ -58,8 +59,10 @@ namespace PortraitStatus
         {
             GUI.DrawTexture(new Rect(0, 0, statusWindow.width, 2), borderTexture);
             GUI.DrawTexture(new Rect(3, 3, statusWindow.width - 6, 55), headerTexture);
-            GUI.Label(new Rect(10, 4, statusWindow.width - 20, 50), "角色状态", titleStyle);
             if (GUI.Button(new Rect(statusWindow.width - 90, 10, 70, 40), "关闭", buttonStyle)) Visible = false;
+            if (GUI.Button(new Rect(18, 10, 140, 40), (socialPage ? "" : "◆ ") + "角色状态", buttonStyle)) socialPage = false;
+            if (GUI.Button(new Rect(168, 10, 140, 40), (socialPage ? "◆ " : "") + "共同活动", buttonStyle)) socialPage = true;
+            if (socialPage) { DrawSocialPreferences(); GUI.DragWindow(new Rect(320, 0, Mathf.Max(0, statusWindow.width - 420), 58)); return; }
             SortField[] fields = { SortField.Conviction, SortField.TargetConviction, SortField.Health, SortField.Mana, SortField.Level, SortField.Original };
             string[] names = { "信念", "目标信念", "生命", "法力", "等级", "原顺序" };
             GUI.Label(new Rect(18, 60, 55, 32), "排序", mutedStyle);
@@ -88,6 +91,8 @@ namespace PortraitStatus
             {
                 StatusRow character = characters[i];
                 float x = 15 + (i / rows) * 275 * unit, y = 105 + (i % rows) * rowHeight;
+                if (GUI.Button(new Rect(x, y, 65 * unit, 65 * unit), GUIContent.none, GUIStyle.none))
+                    SelectNativeCharacter(character.Character);
                 if (UIResources.Instance != null) DrawSprite(new Rect(x, y, 65 * unit, 65 * unit), UIResources.Instance.Mageportraits_BackStaff);
                 DrawSprite(new Rect(x + 4 * unit, y, 57 * unit, 57 * unit), character.Portrait);
                 if (character.SkillIcon != null) { Color old = GUI.color; GUI.color = character.SkillColor; DrawSprite(new Rect(x + 36 * unit, y + 39 * unit, 19 * unit, 19 * unit), character.SkillIcon); GUI.color = old; }
@@ -111,7 +116,36 @@ namespace PortraitStatus
                 }
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
-            GUI.DragWindow(new Rect(0, 0, statusWindow.width - 100, 58));
+            GUI.DragWindow(new Rect(320, 0, Mathf.Max(0, statusWindow.width - 420), 58));
+        }
+
+        private void SelectNativeCharacter(CharacterComponent character)
+        {
+            pendingStatusEntity = SelectCharacter(character);
+        }
+
+        internal static Entity SelectCharacter(CharacterComponent character)
+        {
+            if (character == null || character.Entity == null || character.Entity.IsDestroyed || DefaultMousePickerHandler.Instance == null) return null;
+            Entity entity = character.Entity;
+            CorpsableComponent corpsable;
+            if (entity.HasComponent<DeadComponent>() && entity.TryGetComponent<CorpsableComponent>(out corpsable) && corpsable.Corpse != null)
+                entity = corpsable.Corpse.Entity;
+            if (!entity.HasComponent<TransformComponent>() && Simulation.Instance != null)
+                foreach (TrappedEntityComponent trapped in Simulation.Instance.ComponentManager.InSchoolNotStoredEnumerator<TrappedEntityComponent>())
+                    if (trapped.GetTrappedEntity() == entity) { entity = trapped.Entity; break; }
+            if (entity == null || entity.IsDestroyed) return null;
+            if (DefaultMousePickerHandler.Instance.TopSelected == entity)
+            {
+                EntityGO entityGO;
+                if (EntityGOManager.Instance != null && EntityGOManager.Instance.TryGetEntityGO(entity.EntityId, out entityGO) && entityGO != null && CameraController.Instance != null)
+                {
+                    AudioSystem.Instance?.UI_Play(AudioEvent.PLAY_UI_PORTRAIT_ZOOM_TO_MEEPLE_SELECT);
+                    CameraController.Instance.CenterOnTarget(entityGO, false);
+                }
+            }
+            else DefaultMousePickerHandler.Instance.SetSelectedManually(entity, centerOnTarget: false);
+            return entity;
         }
 
         private int CompareStatus(StatusRow a, StatusRow b)

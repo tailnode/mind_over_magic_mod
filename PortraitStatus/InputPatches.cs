@@ -58,6 +58,27 @@ namespace PortraitStatus
         }
     }
 
+    // Clear widget hover and press tracking while the panel owns the pointer.
+    [HarmonyPatch(typeof(UIManagerMouseHandler), "Update")]
+    internal static class WidgetMousePanelPatch
+    {
+        private static bool Prefix(UIManagerMouseHandler __instance)
+        {
+            if (!Plugin.BlockGameMouse) return true;
+            __instance.HandleLostFocus();
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(UIManager), "Update")]
+    internal static class WidgetHoverClickPanelPatch
+    {
+        private static void Prefix(ref IHoverListener ____trackingMouseDown)
+        {
+            if (Plugin.BlockGameMouse) ____trackingMouseDown = null;
+        }
+    }
+
     [HarmonyPatch(typeof(UIManager), "IsPointerOverUI")]
     internal static class PointerOverPanelPatch
     {

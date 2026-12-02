@@ -40,6 +40,9 @@ namespace PortraitStatus
         private string todoSchoolGuid;
         private bool todoDataValid = true;
         private bool todoPage, editing;
+        private bool socialPage;
+        private Vector2 socialScroll;
+        private Model.Entity pendingStatusEntity;
         private int editingIndex = -1;
         private string editText = "";
         private Vector2 todoScroll;
@@ -50,10 +53,12 @@ namespace PortraitStatus
         private readonly HashSet<CharacterComponent> portraitRequests = new HashSet<CharacterComponent>();
         private sealed class StatusRow
         {
+            public CharacterComponent Character;
             public string Name, Activity; public int Order; public int? Level; public Sprite Portrait, SkillIcon; public Color SkillColor;
             public float Health = float.NaN, HealthMax, Mana = float.NaN, ManaMax, Mood = float.NaN, MoodMax, MoodTarget = float.NaN;
         }
         private List<StatusRow> statusRows = new List<StatusRow>();
+        private string statusSchoolGuid;
 
         private void Awake()
         {
@@ -77,11 +82,30 @@ namespace PortraitStatus
 
         private void Update()
         {
+            string schoolGuid = Simulation.Instance == null ? null : Simulation.Instance.SchoolGuid;
+            if (statusSchoolGuid != schoolGuid)
+            {
+                statusSchoolGuid = schoolGuid;
+                statusRows.Clear(); portraits.Clear(); portraitRequests.Clear(); pendingStatusEntity = null;
+            }
             UpdateMouseCapture();
             if (capturingKey) return;
             if (Input.GetKeyDown(PanelKey)) { panelOpen = !panelOpen; return; }
             if (panelOpen && editing) return;
             if (Input.GetKeyDown(ToggleKey.Value)) Visible = !Visible;
+        }
+
+        internal static void OpenPendingNativeStatus(HUDPanel_SelectedEntity panel)
+        {
+            if (instance == null || instance.pendingStatusEntity == null || DefaultMousePickerHandler.Instance == null) return;
+            if (DefaultMousePickerHandler.Instance.TopSelected == instance.pendingStatusEntity)
+                panel.SetPendingSelectedTabPanel<SelectedEntity_Sanity>();
+            instance.pendingStatusEntity = null;
+        }
+
+        private void OnDestroy()
+        {
+            if (instance == this) instance = null;
         }
 
         internal static bool BlockGameKeyboard { get { return instance != null && instance.panelOpen && (instance.editing || instance.capturingKey); } }

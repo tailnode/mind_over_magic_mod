@@ -1,29 +1,30 @@
-# Project guide
+# 项目指南
 
-This repository contains a Windows Steam mod for Mind Over Magic. The user prefers Chinese explanations. Make changes in the workspace and keep the game playable while developing.
+本仓库包含适用于 Windows Steam 版《Mind Over Magic》的模组。用户偏好中文说明。请在工作区内修改代码，并在开发过程中保持游戏可正常游玩。
 
-## Project structure
+## 项目结构
 
-- `PortraitStatus/` contains the BepInEx 5 plugin, split into status, settings, todo, crafting, input and inventory modules. The plugin ID is `local.portraitstatus`.
-- The game installation is currently `D:\Program Files (x86)\Steam\steamapps\common\MindOverMagic`. Its managed DLLs are in `mindovermagic_Data\Managed`; BepInEx libraries are in `BepInEx\core`. Check that these paths still exist before relying on them.
-- The installed plugin is `BepInEx\plugins\PortraitStatus\PortraitStatus.dll` under the game directory. Game files are outside the writable workspace and modifying them requires the appropriate sandbox approval.
-- `.dotnet`, `ilspy`, `inspector`, generated DLLs and `PortraitStatus/build.rsp` are local tools or build artifacts and are ignored. Do not commit game assemblies, generated files or user configuration.
+- `PortraitStatus/` 包含 BepInEx 5 插件，分为状态、设置、待办、制作、输入和库存等模块。插件 ID 为 `local.portraitstatus`。
+- 当前游戏安装目录为 `D:\Program Files (x86)\Steam\steamapps\common\MindOverMagic`。游戏的托管 DLL 位于 `mindovermagic_Data\Managed`，BepInEx 库位于 `BepInEx\core`。使用这些路径前，先确认它们仍然存在。
+- 已安装的插件位于游戏目录下的 `BepInEx\plugins\PortraitStatus\PortraitStatus.dll`。游戏文件位于可写工作区之外，修改时须获得相应的沙箱批准。
+- `.dotnet`、`ilspy`、`inspector`、生成的 DLL 和 `PortraitStatus/build.rsp` 是本地工具或构建产物，已由 Git 忽略。不要提交游戏程序集、生成的文件或用户配置。
 
-## Development
+## 开发
 
-- The build script uses the installed .NET SDK's Roslyn compiler and game-managed DLL references. Run from the repository root; supply `-GameDir` if the game is installed elsewhere:
+- 构建脚本使用已安装的 .NET SDK 中的 Roslyn 编译器，并引用游戏的托管 DLL。请在仓库根目录运行以下命令。如果游戏安装在其他位置，使用 `-GameDir` 指定路径。
 
   ```powershell
   .\PortraitStatus\build.ps1
   ```
 
-- The build script generates the ignored, machine-specific response file and compiles against the game's managed assemblies, not an arbitrary modern .NET runtime.
-- The status bars start hidden; F10 is the default toggle and F9 opens settings. The panel is intended to host future features. Persist user preferences through BepInEx configuration and preserve custom settings when changing defaults or migrating configuration.
-- Keep the Chinese panel legible and consistent with the game's dark, muted-gold and burgundy style. Test GUI states including hover, focus and drag. Keep clicks, drags and scrolling on the panel from reaching the game; changes to input handling must not block normal play outside it.
-- Game classes and layouts can change with updates. Inspect the installed assemblies before patching game behavior, and keep Harmony patches narrow. `inspector` and `ilspy` may be present locally but are not repository dependencies.
+- 构建脚本会生成与本机环境相关、已由 Git 忽略的编译器响应文件。编译时以游戏的托管程序集为准，不能随意改用其他版本的 .NET 运行时。
+- 状态栏初始隐藏，默认按 F10 切换显示，按 F9 打开设置。面板可用于承载后续功能。通过 BepInEx 配置保存用户偏好，调整默认值或迁移配置时保留用户自定义设置。
+- 中文面板应清晰易读，配色应与游戏的深色、暗金色和酒红色风格一致。测试悬停、焦点和拖动等界面状态。面板上的点击、拖动和滚动不应传到游戏，输入拦截也不应影响面板外的正常操作。
+- 游戏更新可能改变类和界面布局。修改游戏行为前，先检查当前安装版本的程序集，并将 Harmony 补丁限制在必要范围内。`inspector` 和 `ilspy` 可以作为本地工具使用，但不是仓库依赖。
 
-## Verification and installation
+## 验证与安装
 
-- Compile after code changes. When possible, test in the game: load a save, open the panel with F9, toggle the bars, test settings persistence across a restart, and check that interactions with the panel do not affect the world behind it. Say explicitly when in-game testing has not been performed.
-- Do not interrupt or close the user's running game. Windows can lock the installed plugin DLL; if replacement fails, ask the user to save and exit before retrying. Installing an updated DLL requires a game restart.
-- Use Git to preserve useful milestones; do not overwrite or discard the user's uncommitted work. Avoid modifying saves or game data during development unless the user asks.
+- 每次写完或修改代码后，必须再复查一遍本次改动。对照需求检查功能是否完整、边界情况是否正确、是否影响已有功能。发现问题先修复，再复查受影响的部分，确认后再交付或安装。
+- 修改代码后必须编译。条件允许时，在游戏中载入存档，按 F9 打开设置，切换状态栏，重启后检查设置是否保留，并确认操作面板不会影响后方的游戏界面或场景。未进行游戏内测试时，须明确说明。
+- 不要中断或关闭用户正在运行的游戏。Windows 可能锁定已安装的插件 DLL。如果替换失败，请让用户保存并退出游戏，再重试。安装更新后需要重启游戏才会生效。
+- 使用 Git 保留有价值的开发节点，不要覆盖或丢弃用户未提交的改动。除非用户明确要求，开发期间应避免修改存档或游戏数据。
