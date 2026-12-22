@@ -63,3 +63,9 @@ string before = (string)data.GetType().GetProperty("Value")!.GetValue(data)!;
 validField.SetValue(subject, false); list.Clear(); pluginType.GetMethod("SaveTodos", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(subject, null);
 Check("无效数据时不覆盖原待办", (string)data.GetType().GetProperty("Value")!.GetValue(data)! == before);
 if (File.Exists(configPath)) File.Delete(configPath);
+
+Type scheduleRemoval = plugin.GetType("PortraitStatus.ScheduleMemberRemovalPatch", true)!;
+var scheduleInput = (MethodInfo?)scheduleRemoval.GetMethod("FindTarget", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+Check("日程右键补丁能定位当前游戏的输入处理方法",
+    scheduleInput?.ReturnType == typeof(bool) && !scheduleInput.IsStatic &&
+    scheduleInput.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(new[] { typeof(bool) }));

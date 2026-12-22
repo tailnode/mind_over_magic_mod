@@ -76,7 +76,9 @@ namespace PortraitStatus
                 migrated.Value = true;
             }
             Visible = false;
-            new Harmony("local.portraitstatus").PatchAll();
+            var harmony = new Harmony("local.portraitstatus");
+            harmony.PatchAll();
+            ScheduleMemberRemovalPatch.Install(harmony, Logger);
             Logger.LogInfo("Portrait Status loaded; F9 opens settings");
         }
 
