@@ -39,7 +39,7 @@ namespace PortraitStatus
         private ConfigEntry<string> todoData;
         private string todoSchoolGuid;
         private bool todoDataValid = true;
-        private bool todoPage, editing;
+        private bool editing;
         private bool socialPage;
         private Vector2 socialScroll;
         private Model.Entity pendingStatusEntity;
@@ -68,6 +68,7 @@ namespace PortraitStatus
             CompactInventory = Config.Bind("Inventory", "Compact categories", false, "Show inventory categories in a compact grid.");
             sortField = Config.Bind("Portrait status", "Sort field", SortField.Conviction, "Status overview sort field.");
             sortDescending = Config.Bind("Portrait status", "Sort descending", false, "Sort from high to low when enabled.");
+            BindRulerSettings();
             var migrated = Config.Bind("General", "Updated defaults", false, "Tracks the one-time migration from the original defaults.");
             if (!migrated.Value)
             {
@@ -91,8 +92,14 @@ namespace PortraitStatus
                 statusRows.Clear(); portraits.Clear(); portraitRequests.Clear(); pendingStatusEntity = null;
             }
             UpdateMouseCapture();
+            UpdateRulers();
             if (capturingKey) return;
-            if (Input.GetKeyDown(PanelKey)) { panelOpen = !panelOpen; return; }
+            if (Input.GetKeyDown(PanelKey))
+            {
+                EndRulerMode();
+                panelOpen = !panelOpen;
+                return;
+            }
             if (panelOpen && editing) return;
             if (Input.GetKeyDown(ToggleKey.Value)) Visible = !Visible;
         }
@@ -110,7 +117,8 @@ namespace PortraitStatus
             if (instance == this) instance = null;
         }
 
-        internal static bool BlockGameKeyboard { get { return instance != null && instance.panelOpen && (instance.editing || instance.capturingKey); } }
+        internal static bool BlockGameKeyboard => instance != null && instance.panelOpen &&
+            (instance.editing || instance.capturingKey || instance.rulerInputFocused);
 
     }
 }

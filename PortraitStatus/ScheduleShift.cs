@@ -16,8 +16,6 @@ namespace PortraitStatus
         private const float ButtonWidth = 45f;
         private static readonly ConditionalWeakTable<HUDWindow_Schedules_Entry, ShiftButtons> Buttons =
             new ConditionalWeakTable<HUDWindow_Schedules_Entry, ShiftButtons>();
-        private static readonly ConditionalWeakTable<GroupMemberWidget, object> ClickableMembers =
-            new ConditionalWeakTable<GroupMemberWidget, object>();
 
         private sealed class ShiftButtons
         {
@@ -73,21 +71,8 @@ namespace PortraitStatus
             buttons.Earlier.Left(left).SetActive(true);
             buttons.Later.Left(left + ButtonWidth + 6f).SetActive(true);
             buttons.Copy.Left(left + 2f * (ButtonWidth + 6f)).SetActive(true);
-            foreach (var member in ____groupMembersCache.Widgets)
-                if (member.ActiveSelf) ClickableMembers.GetValue(member, MakeMemberClickable);
-        }
-
-        private static object MakeMemberClickable(GroupMemberWidget member)
-        {
-            member.SetRaycastTarget(true);
-            member.AddOnClick(_ =>
-            {
-                var window = HUDWindow_Schedules.Instance;
-                if (window == null || !window.ActiveSelf || member.Entity == null ||
-                    !member.Entity.TryGetComponent<CharacterComponent>(out var character)) return;
-                if (Plugin.SelectCharacter(character) != null) window.Hide();
-            });
-            return new object();
+            CharacterListClicks.Attach(____groupMembersCache);
+            ScheduleMemberDrag.Attach(____groupMembersCache);
         }
 
         private static void CopySchedule(ScheduleComponent source)

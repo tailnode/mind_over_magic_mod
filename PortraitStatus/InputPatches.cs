@@ -22,9 +22,9 @@ namespace PortraitStatus
             yield return AccessTools.Method(typeof(InputManager), "GetKeyDown");
             yield return AccessTools.Method(typeof(InputManager), "GetKeyUp");
         }
-        private static bool Prefix(ref bool __result)
+        private static bool Prefix(KeyCode __0, ref bool __result)
         {
-            if (!Plugin.BlockGameKeyboard) return true;
+            if (!Plugin.BlockGameKeyboard && !Plugin.BlockRulerEscape(__0)) return true;
             __result = false;
             return false;
         }
@@ -39,9 +39,9 @@ namespace PortraitStatus
             yield return AccessTools.Method(typeof(InputManager), "GetMouseButtonDown");
             yield return AccessTools.Method(typeof(InputManager), "GetMouseButtonUp");
         }
-        private static bool Prefix(ref bool __result)
+        private static bool Prefix(int __0, ref bool __result)
         {
-            if (!Plugin.BlockGameMouse) return true;
+            if (!Plugin.BlockGameMouse && !Plugin.BlockRulerButton(__0) && !DemolitionTools.SuppressNativeClick(__0)) return true;
             __result = false;
             return false;
         }
