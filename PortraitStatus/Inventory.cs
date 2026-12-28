@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Text;
-using BepInEx;
-using BepInEx.Configuration;
 using InputManager = CommonSpark.InputManager;
 using HarmonyLib;
 using KleiWidgets;
@@ -13,44 +11,45 @@ using View;
 
 namespace PortraitStatus
 {
-    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_Resources), "Update")]
+    [HarmonyPatch(typeof(HUDPanel_Resources), nameof(HUDPanel_Resources.Update))]
     internal static class InventoryTogglePatch
     {
-        private static readonly ConditionalWeakTable<View.HUDPanel_Resources, KleiWidgets.ImageTextButtonWidget> Buttons = new ConditionalWeakTable<View.HUDPanel_Resources, KleiWidgets.ImageTextButtonWidget>();
-        private static void Postfix(View.HUDPanel_Resources __instance)
+        private static readonly ConditionalWeakTable<HUDPanel_Resources, ImageTextButtonWidget> Buttons =
+            new ConditionalWeakTable<HUDPanel_Resources, ImageTextButtonWidget>();
+
+        private static void Postfix(HUDPanel_Resources __instance, ImageTextButtonWidget ____searchClearButton)
         {
-            if (Plugin.CompactInventory == null) return;
-            var clearButton = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(__instance);
-            if (clearButton == null || clearButton.Parent == null) return;
-            KleiWidgets.ImageTextButtonWidget previous;
-            if (Buttons.TryGetValue(__instance, out previous) && !clearButton.Parent.Children.Contains(previous)) Buttons.Remove(__instance);
-            var button = Buttons.GetValue(__instance, panel =>
+            var parent = ____searchClearButton?.Parent;
+            if (Plugin.CompactInventory == null || parent == null) return;
+            if (!Buttons.TryGetValue(__instance, out var button) || !parent.Children.Contains(button))
             {
-                var clear = (KleiWidgets.ImageTextButtonWidget)HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources), "_searchClearButton").GetValue(panel);
-                var created = clear.Parent.AddChild(new KleiWidgets.ImageTextButtonWidget("布局"));
-                created.SetWidth(88f).StretchY();
-                created.AddOnClick(_ =>
+                Buttons.Remove(__instance);
+                button = parent.AddChild(new ImageTextButtonWidget(UiText.Layout));
+                button.SetWidth(104f).StretchY();
+                button.LabelWidget.SetMargins(4f, 4f).SetFontSize(22f);
+                button.AddOnClick(_ =>
                 {
                     Plugin.CompactInventory.Value = !Plugin.CompactInventory.Value;
                     if (Plugin.CompactInventory.Value) InventoryGridPatch.CollapseAll();
                 });
-                return created;
-            });
-            button.LabelWidget.SetText(Plugin.CompactInventory.Value ? "紧凑" : "列表");
+                Buttons.Add(__instance, button);
+            }
+            button.LabelWidget.SetText(Plugin.CompactInventory.Value ? UiText.Compact : UiText.List);
         }
     }
 
-    [HarmonyLib.HarmonyPatch(typeof(View.HUDPanel_Resources_Category), "Update")]
+    [HarmonyPatch(typeof(HUDPanel_Resources_Category), nameof(HUDPanel_Resources_Category.Update))]
     internal static class InventoryGridPatch
     {
-        private static readonly System.Reflection.FieldInfo LayoutField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Category), "_layout");
-        private static readonly System.Reflection.FieldInfo CategoryField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_category");
-        private static readonly System.Reflection.FieldInfo LabelField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_label");
-        private static readonly System.Reflection.FieldInfo AmountField = HarmonyLib.AccessTools.Field(typeof(View.HUDPanel_Resources_Entry), "_amountLabel");
-        private sealed class ClickState { public bool CompactHeader; }
-        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Entry, ClickState> ClickHandlers = new ConditionalWeakTable<View.HUDPanel_Resources_Entry, ClickState>();
-        private sealed class LayoutState { public bool WasCompact; }
-        private static readonly ConditionalWeakTable<View.HUDPanel_Resources_Category, LayoutState> LayoutStates = new ConditionalWeakTable<View.HUDPanel_Resources_Category, LayoutState>();
+        private static readonly FieldInfo CategoryField = AccessTools.Field(typeof(HUDPanel_Resources_Entry), "_category");
+        private static readonly FieldInfo LabelField = AccessTools.Field(typeof(HUDPanel_Resources_Entry), "_label");
+        private static readonly FieldInfo AmountField = AccessTools.Field(typeof(HUDPanel_Resources_Entry), "_amountLabel");
+        private sealed class ClickState { internal bool CompactHeader; }
+        private sealed class LayoutState { internal bool WasCompact; }
+        private static readonly ConditionalWeakTable<HUDPanel_Resources_Entry, ClickState> ClickHandlers =
+            new ConditionalWeakTable<HUDPanel_Resources_Entry, ClickState>();
+        private static readonly ConditionalWeakTable<HUDPanel_Resources_Category, LayoutState> LayoutStates =
+            new ConditionalWeakTable<HUDPanel_Resources_Category, LayoutState>();
         internal static void CollapseAll()
         {
             if (View.ViewState.Instance == null || View.ViewState.Instance.SimUISettings == null) return;
@@ -93,34 +92,21 @@ namespace PortraitStatus
             rect.anchoredPosition = new UnityEngine.Vector2(x, -y);
             rect.sizeDelta = new UnityEngine.Vector2(width, height);
         }
-        private static void Postfix(View.HUDPanel_Resources_Category __instance, string filter)
+        private static void Postfix(HUDPanel_Resources_Category __instance, string filter, VerticalLayoutContainer ____layout)
         {
-            var layout = (KleiWidgets.VerticalLayoutContainer)LayoutField.GetValue(__instance);
+            var layout = ____layout;
             if (layout == null) return;
             var state = LayoutStates.GetValue(__instance, _ => new LayoutState());
-            bool compact = Plugin.CompactInventory != null && Plugin.CompactInventory.Value && string.IsNullOrWhiteSpace(filter);
+            bool compact = Plugin.CompactInventory?.Value == true && string.IsNullOrWhiteSpace(filter);
+            if (!compact && !state.WasCompact) return;
             foreach (var child in layout.Children)
             {
-                var existing = child as View.HUDPanel_Resources_Entry;
-                ClickState clickState;
-                if (existing != null && ClickHandlers.TryGetValue(existing, out clickState)) clickState.CompactHeader = false;
+                if (child is HUDPanel_Resources_Entry entry && ClickHandlers.TryGetValue(entry, out var clickState))
+                    clickState.CompactHeader = false;
             }
             if (!compact)
             {
-                if (!state.WasCompact) return;
-                layout.SetAutofit(KleiWidgets.Widget.Axis.Vertical);
-                foreach (var child in layout.Children)
-                {
-                    var entry = child as View.HUDPanel_Resources_Entry;
-                    if (entry == null) continue;
-                    entry.SetIgnoreInLayout(false); entry.StretchX();
-                    var label = (KleiWidgets.LabelWidget)LabelField.GetValue(entry);
-                    var amount = (KleiWidgets.LabelWidget)AmountField.GetValue(entry);
-                    label.SetIgnoreInLayout(false); label.StretchY().StretchX(44f, 120f); label.SetFontSize(32f);
-                    amount.SetIgnoreInLayout(false); amount.StretchY().SetWidth(120f).Right(8f); amount.SetFontSize(32f).SetTextAlignment(TMPro.TextAlignmentOptions.Right);
-                }
-                layout.NeedsLayoutUpdate = true;
-                layout.NeedsFitContentUpdate = true;
+                RestoreListLayout(layout);
                 __instance.NeedsFitContentUpdate = true;
                 state.WasCompact = false;
                 return;
@@ -128,14 +114,46 @@ namespace PortraitStatus
             float width = layout.Width;
             if (width < 100f) return;
             state.WasCompact = true;
-            var groups = new List<Group>(); Group current = null;
+            DrawCompactLayout(layout, width, GetActiveGroups(layout));
+        }
+
+        private static void RestoreListLayout(VerticalLayoutContainer layout)
+        {
+            layout.SetAutofit(Widget.Axis.Vertical);
             foreach (var child in layout.Children)
             {
-                var entry = child as View.HUDPanel_Resources_Entry;
-                if (entry == null || !entry.ActiveSelf) continue;
-                if (IsCategory(entry)) { current = new Group { Header = entry }; groups.Add(current); }
-                else if (current != null) current.Items.Add(entry);
+                if (!(child is HUDPanel_Resources_Entry entry)) continue;
+                entry.SetIgnoreInLayout(false);
+                entry.StretchX();
+                var label = (LabelWidget)LabelField.GetValue(entry);
+                var amount = (LabelWidget)AmountField.GetValue(entry);
+                label.SetIgnoreInLayout(false).StretchY().StretchX(44f, 120f).SetFontSize(32f);
+                amount.SetIgnoreInLayout(false).StretchY().SetWidth(120f).Right(8f)
+                    .SetFontSize(32f).SetTextAlignment(TMPro.TextAlignmentOptions.Right);
             }
+            layout.NeedsLayoutUpdate = true;
+            layout.NeedsFitContentUpdate = true;
+        }
+
+        private static List<Group> GetActiveGroups(VerticalLayoutContainer layout)
+        {
+            var groups = new List<Group>();
+            Group current = null;
+            foreach (var child in layout.Children)
+            {
+                if (!(child is HUDPanel_Resources_Entry entry) || !entry.ActiveSelf) continue;
+                if (IsCategory(entry))
+                {
+                    current = new Group { Header = entry };
+                    groups.Add(current);
+                }
+                else current?.Items.Add(entry);
+            }
+            return groups;
+        }
+
+        private static void DrawCompactLayout(VerticalLayoutContainer layout, float width, List<Group> groups)
+        {
             layout.SetAutofit(KleiWidgets.Widget.Axis.None);
             const int columns = 4;
             float cellWidth = width / columns, y = 0f;
@@ -163,30 +181,33 @@ namespace PortraitStatus
                         float height = items[j].Height > 0 ? items[j].Height : headerHeight;
                         for (int k = 0; k < 2 && j + k < items.Count; k++)
                         {
-                            var item = items[j + k];
-                            Place(item, k * width / 2f, y, width / 2f, height);
-                            var itemLabel = (KleiWidgets.LabelWidget)LabelField.GetValue(item);
-                            var amount = (KleiWidgets.LabelWidget)AmountField.GetValue(item);
-                            float available = width / 2f - 43f;
-                            float fontSize = 24f;
-                            float nameWidth, amountWidth;
-                            do
-                            {
-                                itemLabel.SetFontSize(fontSize); amount.SetFontSize(fontSize);
-                                nameWidth = itemLabel.TMProComponent.GetPreferredValues(itemLabel.Text).x;
-                                amountWidth = amount.TMProComponent.GetPreferredValues(amount.Text).x;
-                                if (nameWidth + amountWidth + 8f <= available || fontSize <= 10f) break;
-                                fontSize -= 1f;
-                            } while (true);
-                            Place(itemLabel, 35f, 0f, nameWidth + 2f, height);
-                            Place(amount, 35f + nameWidth + 6f, 0f, amountWidth + 4f, height);
-                            amount.SetTextAlignment(TMPro.TextAlignmentOptions.Left);
+                            PlaceCompactItem(items[j + k], k * width / 2f, y, width / 2f, height);
                         }
                         y += height;
                     }
                 }
             }
             layout.SetHeight(y);
+        }
+
+        private static void PlaceCompactItem(HUDPanel_Resources_Entry item, float x, float y, float width, float height)
+        {
+            Place(item, x, y, width, height);
+            var label = (LabelWidget)LabelField.GetValue(item);
+            var amount = (LabelWidget)AmountField.GetValue(item);
+            float available = width - 43f;
+            float nameWidth, amountWidth;
+            for (float fontSize = 24f; ; fontSize--)
+            {
+                label.SetFontSize(fontSize);
+                amount.SetFontSize(fontSize);
+                nameWidth = label.TMProComponent.GetPreferredValues(label.Text).x;
+                amountWidth = amount.TMProComponent.GetPreferredValues(amount.Text).x;
+                if (nameWidth + amountWidth + 8f <= available || fontSize <= 10f) break;
+            }
+            Place(label, 35f, 0f, nameWidth + 2f, height);
+            Place(amount, 35f + nameWidth + 6f, 0f, amountWidth + 4f, height);
+            amount.SetTextAlignment(TMPro.TextAlignmentOptions.Left);
         }
     }
 

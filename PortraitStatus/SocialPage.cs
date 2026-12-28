@@ -7,22 +7,17 @@ namespace PortraitStatus
 {
     public partial class Plugin
     {
-        private static readonly (ActivityType Activity, string Title)[] SocialSections =
-        {
-            (ActivityType.Sleep, "共用卧室"),
-            (ActivityType.Eat, "一起用餐"),
-            (ActivityType.Recreate, "一起娱乐")
-        };
+        private static readonly ActivityType[] SocialSections = { ActivityType.Sleep, ActivityType.Eat, ActivityType.Recreate };
 
         private void DrawSocialPreferences()
         {
-            GUI.Label(new Rect(30, 60, statusWindow.width - 60, 30), "→ 单向偏好   <-> 双方都有偏好", mutedStyle);
+            GUI.Label(new Rect(30, 60, statusWindow.width - 60, 30), UiText.SocialLegend, mutedStyle);
             var lines = new List<(string Text, bool Heading)>();
             if (Simulation.Instance != null)
             {
                 var preferences = new Dictionary<ActivityType, List<(Entity From, Entity To)>>();
                 foreach (var section in SocialSections)
-                    preferences.Add(section.Activity, new List<(Entity From, Entity To)>());
+                    preferences.Add(section, new List<(Entity From, Entity To)>());
 
                 foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
                 {
@@ -42,9 +37,15 @@ namespace PortraitStatus
 
                 foreach (var section in SocialSections)
                 {
-                    lines.Add((section.Title, true));
-                    var pairs = preferences[section.Activity];
-                    if (pairs.Count == 0) lines.Add(("暂无偏好", false));
+                    string title = section switch
+                    {
+                        ActivityType.Sleep => UiText.Bedroom,
+                        ActivityType.Eat => UiText.Dining,
+                        _ => UiText.Recreation
+                    };
+                    lines.Add((title, true));
+                    var pairs = preferences[section];
+                    if (pairs.Count == 0) lines.Add((UiText.NoPreferences, false));
 
                     var remaining = new HashSet<(Entity From, Entity To)>(pairs);
                     foreach (var pair in pairs)
@@ -55,7 +56,7 @@ namespace PortraitStatus
                     }
                 }
             }
-            else lines.Add(("请先载入存档", false));
+            else lines.Add((UiText.LoadSchool, false));
             float viewHeight = Mathf.Max(1f, statusWindow.height - 110f);
             float viewWidth = Mathf.Max(1f, statusWindow.width - 60f);
             float height = Mathf.Max(viewHeight, lines.Count * 34f);
@@ -67,10 +68,11 @@ namespace PortraitStatus
 
         private static string SocialCharacterName(Entity entity)
         {
-            string role = entity.HasComponent<StaffComponent>() ? "教员" :
-                entity.HasComponent<ApprenticeComponent>() ? "学徒" :
-                entity.HasComponent<StudentComponent>() ? "新生" : null;
-            return EntityUtils.GetDisplayName(entity) + (role == null ? "" : "（" + role + "）");
+            string role = entity.HasComponent<StaffComponent>() ? UiText.Staff :
+                entity.HasComponent<ApprenticeComponent>() ? UiText.Apprentice :
+                entity.HasComponent<StudentComponent>() ? UiText.Initiate : null;
+            string name = EntityUtils.GetDisplayName(entity);
+            return role == null ? name : string.Format(UiText.SocialRole, name, role);
         }
     }
 }

@@ -1,7 +1,33 @@
-# 单元测试
+# 测试说明
 
-测试直接通过反射调用编译后的模组方法，不修改游戏文件。需要本机游戏及 BepInEx DLL、.NET 10 SDK，并先运行 `./PortraitStatus/build.ps1` 编译 `PortraitStatus/PortraitStatus.dll`。
+测试程序通过反射调用已编译的模组 DLL，并从本机游戏目录加载依赖。它使用临时 BepInEx 配置来验证持久化，不启动 Unity。
 
-在仓库根目录运行 `dotnet run --project tests`。默认使用本机的 `D:\Program Files (x86)\Steam\steamapps\common\MindOverMagic`；如游戏路径不同，设置环境变量 `MOM_GAME_DIR`。
+## 运行
 
-当前测试覆盖状态排序和待办存储往返。它们运行于 .NET 测试进程，不覆盖 Unity 生命周期、游戏真实 UI、鼠标交互或实际游戏存档加载。
+在仓库根目录运行。使用仓库默认安装路径时，可以省略环境变量和 `-GameDir` 参数。
+
+```powershell
+$env:MOM_GAME_DIR = 'D:\SteamLibrary\steamapps\common\MindOverMagic'
+.\PortraitStatus\build.ps1 -GameDir $env:MOM_GAME_DIR
+dotnet run --project tests
+```
+
+需要 .NET 10 SDK、Windows 版游戏程序集和 BepInEx 5。运行失败时，先确认测试使用的游戏目录与构建目录相同。
+
+## 自动检查
+
+- 状态排序、缺失值、同值顺序和新快照对排序缓存的影响。
+- 待办记录的旧版格式、中文和分隔符往返、完成状态及原数据保护。
+- 清洁、照料、收获和不支持的按钮对应的批量任务类型，以及拆除框选的坐标规范化。
+- Harmony 补丁方法、注入字段和日程右键处理方法是否与本机游戏程序集匹配。
+- 中英文文本覆盖、格式占位符、切换行为以及 BepInEx 语言设置重载。
+
+## 发布前游戏内检查
+
+使用测试存档，启动装有待发布 DLL 的游戏。
+
+1. 按 F9 切换中英文，再切换 F10 状态页、共同活动、待办和标尺。重启确认语言、快捷键和待办仍保留。
+2. 分别在两种语言下检查窄窗口、按钮悬停、文本焦点、滚动和拖动。确认面板内的操作不传到场景。
+3. 混合框选植物、污渍和其他物件，右键任务按钮并选择角色。确认可执行数量、已有命令、取消菜单和已标记任务的行为。
+4. 检查库存布局来回切换、搜索、Shift 多选分类、制作库存、日程拖放与右击、标尺放置与移除、级联与框选拆除。拆除用测试建筑验证，先确认取消也有效。
+5. 查看 `BepInEx/LogOutput.log`，确认没有加载、Harmony 或运行时异常。

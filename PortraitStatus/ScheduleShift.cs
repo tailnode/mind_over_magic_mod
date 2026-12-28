@@ -25,13 +25,13 @@ namespace PortraitStatus
 
             internal ShiftButtons(HUDWindow_Schedules_Entry row)
             {
-                Earlier = CreateButton(row, "<", "整行日程提前一小时", ButtonWidth, () => Shift(row.Schedule, -1));
-                Later = CreateButton(row, ">", "整行日程推迟一小时", ButtonWidth, () => Shift(row.Schedule, 1));
-                Copy = CreateButton(row, "复制", "复制群组和全天安排，创建新的自定义日程", 76f, () => CopySchedule(row.Schedule));
+                Earlier = CreateButton(row, "<", () => UiText.EarlierSchedule, ButtonWidth, () => Shift(row.Schedule, -1));
+                Later = CreateButton(row, ">", () => UiText.LaterSchedule, ButtonWidth, () => Shift(row.Schedule, 1));
+                Copy = CreateButton(row, UiText.Copy, () => UiText.CopySchedule, 76f, () => CopySchedule(row.Schedule));
             }
         }
 
-        private static ImageTextButtonWidget CreateButton(HUDWindow_Schedules_Entry row, string text, string tooltip, float width, Action onClick)
+        private static ImageTextButtonWidget CreateButton(HUDWindow_Schedules_Entry row, string text, Func<string> tooltip, float width, Action onClick)
         {
             var button = row.AddChild(new ImageTextButtonWidget(text, UIGameStyles.MediumTextButton));
             button.SetSize(width, 42f).Top(16f).SetIgnoreInFitContent(Widget.Axis.All);
@@ -39,7 +39,7 @@ namespace PortraitStatus
             button.LabelWidget.SetMargins(0f, 0f, 0f, 0f)
                 .SetTextAlignment(TMPro.TextAlignmentOptions.Center)
                 .SetFontSize(24f);
-            button.SetTooltip(_ => tooltip);
+            button.SetTooltip(_ => tooltip());
             button.AddOnClick(_ => onClick());
             return button;
         }
@@ -70,7 +70,7 @@ namespace PortraitStatus
             }
             buttons.Earlier.Left(left).SetActive(true);
             buttons.Later.Left(left + ButtonWidth + 6f).SetActive(true);
-            buttons.Copy.Left(left + 2f * (ButtonWidth + 6f)).SetActive(true);
+            buttons.Copy.SetText(UiText.Copy).Left(left + 2f * (ButtonWidth + 6f)).SetActive(true);
             CharacterListClicks.Attach(____groupMembersCache);
             ScheduleMemberDrag.Attach(____groupMembersCache);
         }

@@ -26,7 +26,7 @@ namespace PortraitStatus
             private static void Postfix(ActionButtonWidget __instance, ref string __result)
             {
                 if (GetErrandType(__instance.Provider) != null && SelectedTargets().Take(2).Count() == 2)
-                    __result += "\n右键：批量指派给指定角色";
+                    __result += "\n" + UiText.BatchRightClick;
             }
         }
 
@@ -35,9 +35,10 @@ namespace PortraitStatus
         {
             private static void Postfix(HUDPanel_SelectedEntity_CaptionArea_Multi __instance)
             {
-                var button = __instance.AddChild(new ImageTextButtonWidget("批量指派", UIGameStyles.MediumTextButton));
+                var button = __instance.AddChild(new ImageTextButtonWidget(UiText.BatchAssign, UIGameStyles.MediumTextButton));
                 button.StretchX(180f, 12f).SetHeight(48f);
-                button.SetTooltip(_ => "从选中物件的任务中选择一项，批量加入指定角色的立即执行列表。");
+                button.SetTooltip(_ => UiText.BatchTooltip);
+                button.AddOnUpdate(_ => button.SetText(UiText.BatchAssign));
                 button.AddOnClick(_ => OpenTasks());
                 button.AddOnRightClick(_ => OpenTasks());
             }
@@ -98,7 +99,7 @@ namespace PortraitStatus
                 .GroupBy(errand => errand.GetJobType())
                 .Select(group => new { Name = EnumNames.JobType.Definition((int)group.Key).DisplayName.ToString(), Errands = group.ToList() })
                 .OrderBy(task => task.Name).ToList();
-            Picker.Show(tasks.Count == 0 ? "选中物件没有可指派的任务" : "选择要批量指派的任务", tasks.Select(task =>
+            Picker.Show(tasks.Count == 0 ? UiText.BatchNoTasks : UiText.BatchChooseTask, tasks.Select(task =>
                 new Choice($"{task.Name}（{task.Errands.Count}）", () => OpenWorkers(simulation, task.Name, task.Errands))));
         }
 
@@ -133,7 +134,7 @@ namespace PortraitStatus
             if (Simulation.Instance != simulation) return;
             if (requested.Count == 0)
             {
-                Picker.Show("选中物件没有可直接指派的这项任务", Enumerable.Empty<Choice>());
+                Picker.Show(UiText.BatchTaskUnavailable, Enumerable.Empty<Choice>());
                 return;
             }
             var workers = simulation.ComponentManager.InSchoolNotStoredEnumerator<CharacterComponent>()
@@ -145,9 +146,9 @@ namespace PortraitStatus
                 int count = Available(worker, requested, out var failure).Count;
                 choices.Add(new Choice($"{EntityUtils.GetDisplayName(worker)}  {count}/{requested.Count}",
                     count == 0 ? (Action)null : () => Confirm(simulation, worker, requested),
-                    failure ?? (count == 0 ? "该角色当前无法执行这项任务。" : null)));
+                    failure ?? (count == 0 ? UiText.BatchWorkerUnavailable : null)));
             }
-            Picker.Show(choices.Count == 0 ? "没有能接收指令的角色" : $"{task} · 选择执行角色", choices);
+            Picker.Show(choices.Count == 0 ? UiText.BatchNoWorkers : string.Format(UiText.BatchChooseWorker, task), choices);
         }
 
         private static void Confirm(Simulation simulation, Entity worker, List<BaseErrandComponent> requested)
@@ -156,7 +157,7 @@ namespace PortraitStatus
             var errands = Available(worker, requested, out _);
             if (errands.Count == 0)
             {
-                Picker.Show("这些任务现在已无法指派", Enumerable.Empty<Choice>());
+                Picker.Show(UiText.BatchTasksChanged, Enumerable.Empty<Choice>());
                 return;
             }
             var warnings = errands.Select(errand => errand.GetPlayerOrderWarning(null))
@@ -166,7 +167,7 @@ namespace PortraitStatus
                 Queue(simulation, worker, errands);
                 return;
             }
-            PopupScreen.Show("确认批量指派", string.Join("\n", warnings), () =>
+            PopupScreen.Show(UiText.ConfirmBatch, string.Join("\n", warnings), () =>
             {
                 if (Simulation.Instance == simulation) Queue(simulation, worker, Available(worker, errands, out _));
             }, () => { });
@@ -184,6 +185,9 @@ namespace PortraitStatus
                 queued = true;
             }
         }
+
+        internal static void ClosePicker() =>
+            UIManager.Instance?.DynamicScreen?.Children.OfType<Picker>().FirstOrDefault()?.Close();
 
         private sealed class Choice
         {
@@ -243,7 +247,7 @@ namespace PortraitStatus
                 });
             }
 
-            private void Close()
+            internal void Close()
             {
                 SetActive(false);
                 foreach (var row in rows.Widgets) row.SetContextData(ChoiceKey, null);

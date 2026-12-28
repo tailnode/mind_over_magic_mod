@@ -1,15 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Text;
-using BepInEx;
-using BepInEx.Configuration;
-using InputManager = CommonSpark.InputManager;
-using HarmonyLib;
-using KleiWidgets;
 using Model;
 using UnityEngine;
-using View;
 
 namespace PortraitStatus
 {
@@ -20,14 +13,25 @@ namespace PortraitStatus
             if (string.IsNullOrEmpty(todoData.Value)) return;
             try
             {
-                foreach (string record in todoData.Value.Split('|'))
-                {
-                    if (record.Length < 3 || (record[0] != '0' && record[0] != '1') || record[1] != ':') throw new FormatException("Invalid todo record");
-                    string text = Encoding.UTF8.GetString(Convert.FromBase64String(record.Substring(2)));
-                    todos.Add(new TodoItem { Text = text, Done = record[0] == '1' });
-                }
+                foreach (string record in todoData.Value.Split('|')) todos.Add(ReadTodoRecord(record));
             }
-            catch (Exception e) { todos.Clear(); todoDataValid = false; Logger.LogError("Could not read todo list; saved data was preserved: " + e.Message); }
+            catch (FormatException error)
+            {
+                todos.Clear();
+                todoDataValid = false;
+                Logger.LogError("Could not read todo list; saved data was preserved: " + error.Message);
+            }
+        }
+
+        private static TodoItem ReadTodoRecord(string record)
+        {
+            if (record.Length < 3 || (record[0] != '0' && record[0] != '1') || record[1] != ':')
+                throw new FormatException("Invalid todo record");
+            return new TodoItem
+            {
+                Text = Encoding.UTF8.GetString(Convert.FromBase64String(record.Substring(2))),
+                Done = record[0] == '1'
+            };
         }
 
         private bool SelectCurrentTodoList()
@@ -59,20 +63,20 @@ namespace PortraitStatus
         private void DrawTodos()
         {
             GUI.DrawTexture(new Rect(30, 110, 560, 1), borderTexture);
-            if (!SelectCurrentTodoList())
+            bool hasSchool = SelectCurrentTodoList();
+            if (!hasSchool || !todoDataValid)
             {
-                GUI.Label(new Rect(35, 135, 550, 70), "请先进入一个存档，再使用待办清单。", labelStyle);
-                if (GUI.Button(new Rect(405, 329, 170, 42), "关闭", buttonStyle)) panelOpen = false;
+                GUI.Label(new Rect(35, 135, 550, 70), hasSchool ? UiText.TodoReadError : UiText.TodoLoadSchool, labelStyle);
+                if (GUI.Button(new Rect(405, 329, 170, 42), UiText.Close, buttonStyle)) panelOpen = false;
                 return;
             }
-            if (!todoDataValid) { GUI.Label(new Rect(35, 135, 550, 70), "待办数据读取失败，原数据已保留。", labelStyle); return; }
-            if (!editing && GUI.Button(new Rect(405, 118, 170, 38), "添加待办", buttonStyle)) { editing = true; editingIndex = -1; editText = ""; }
+            if (!editing && GUI.Button(new Rect(405, 118, 170, 38), UiText.AddTodo, buttonStyle)) { editing = true; editingIndex = -1; editText = ""; }
             if (editing)
             {
                 GUI.DrawTexture(new Rect(34, 119, 345, 40), borderTexture);
                 GUI.SetNextControlName("TodoText");
                 editText = GUI.TextField(new Rect(36, 121, 341, 36), editText, 120, textStyle);
-                if (GUI.Button(new Rect(389, 119, 85, 40), "保存", buttonStyle))
+                if (GUI.Button(new Rect(389, 119, 85, 40), UiText.Save, buttonStyle))
                 {
                     string text = editText.Trim();
                     if (text.Length > 0)
@@ -82,7 +86,7 @@ namespace PortraitStatus
                         SaveTodos(); editing = false; GUI.FocusControl(null);
                     }
                 }
-                if (GUI.Button(new Rect(483, 119, 92, 40), "取消", buttonStyle)) { editing = false; GUI.FocusControl(null); }
+                if (GUI.Button(new Rect(483, 119, 92, 40), UiText.Cancel, buttonStyle)) { editing = false; GUI.FocusControl(null); }
             }
             Rect area = new Rect(35, 170, 550, 155);
             float contentHeight = Mathf.Max(area.height, todos.Count * 44f);
@@ -116,8 +120,8 @@ namespace PortraitStatus
                 if (item.Done) GUI.Label(new Rect(checkBox.x - 1, checkBox.y - 2, 26, 27), "✓", checkStyle);
                 if (GUI.Button(checkHit, GUIContent.none, GUIStyle.none)) { item.Done = !item.Done; SaveTodos(); }
                 GUI.Label(new Rect(75, y + 2, 260, 36), item.Text, item.Done ? mutedStyle : itemStyle);
-                if (GUI.Button(new Rect(345, y + 2, 80, 36), "编辑", buttonStyle)) { editing = true; editingIndex = i; editText = item.Text; }
-                if (GUI.Button(new Rect(433, y + 2, 80, 36), "删除", buttonStyle)) deleteIndex = i;
+                if (GUI.Button(new Rect(345, y + 2, 80, 36), UiText.Edit, buttonStyle)) { editing = true; editingIndex = i; editText = item.Text; }
+                if (GUI.Button(new Rect(433, y + 2, 80, 36), UiText.Delete, buttonStyle)) deleteIndex = i;
             }
             GUI.EndScrollView();
             if (deleteIndex >= 0)
@@ -135,8 +139,8 @@ namespace PortraitStatus
                 if (editingItem != null) editingIndex = todos.IndexOf(editingItem);
                 SaveTodos();
             }
-            if (todos.Count == 0 && !editing) GUI.Label(new Rect(48, 195, 450, 35), "还没有待办事项。", mutedStyle);
-            GUI.Label(new Rect(38, 337, 350, 25), "拖动 ≡ 排序 · 点击方框完成", mutedStyle);
-            if (GUI.Button(new Rect(405, 329, 170, 42), "关闭", buttonStyle)) { panelOpen = false; editing = false; GUI.FocusControl(null); }
+            if (todos.Count == 0 && !editing) GUI.Label(new Rect(48, 195, 450, 35), UiText.NoTodos, mutedStyle);
+            GUI.Label(new Rect(38, 337, 350, 25), UiText.TodoHint, mutedStyle);
+            if (GUI.Button(new Rect(405, 329, 170, 42), UiText.Close, buttonStyle)) { panelOpen = false; editing = false; GUI.FocusControl(null); }
         }    }
 }

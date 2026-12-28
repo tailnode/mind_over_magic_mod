@@ -4,7 +4,7 @@
 
 ## 项目结构
 
-- `PortraitStatus/` 包含 BepInEx 5 插件，分为状态、设置、待办、制作、输入和库存等模块。插件 ID 为 `local.portraitstatus`。
+- `PortraitStatus/` 包含 School Toolkit（学校工具箱）的 BepInEx 5 源码，分为状态、设置、待办、制作、输入和库存等模块。沿用 `local.portraitstatus` 插件 ID 和 DLL 路径以兼容旧配置和安装方式。
 - 当前游戏安装目录为 `D:\Program Files (x86)\Steam\steamapps\common\MindOverMagic`。游戏的托管 DLL 位于 `mindovermagic_Data\Managed`，BepInEx 库位于 `BepInEx\core`。使用这些路径前，先确认它们仍然存在。
 - 已安装的插件位于游戏目录下的 `BepInEx\plugins\PortraitStatus\PortraitStatus.dll`。游戏文件位于可写工作区之外，修改时须获得相应的沙箱批准。
 - `.dotnet`、`ilspy`、`inspector`、生成的 DLL 和 `PortraitStatus/build.rsp` 是本地工具或构建产物，已由 Git 忽略。不要提交游戏程序集、生成的文件或用户配置。

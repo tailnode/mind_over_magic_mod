@@ -1,21 +1,18 @@
-using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
-using InputManager = CommonSpark.InputManager;
 using HarmonyLib;
-using KleiWidgets;
 using Model;
 using UnityEngine;
 using View;
 
 namespace PortraitStatus
 {
-    [BepInPlugin("local.portraitstatus", "Portrait Status", "0.4.1")]
+    [BepInPlugin(Plugin.PluginGuid, Plugin.ModName, "0.5.0")]
     public partial class Plugin : BaseUnityPlugin
     {
+        private const string PluginGuid = "local.portraitstatus";
+        internal const string ModName = "School Toolkit";
         internal static bool Visible;
         internal static ConfigEntry<KeyCode> ToggleKey;
         internal static ConfigEntry<float> FontSize;
@@ -63,6 +60,7 @@ namespace PortraitStatus
         private void Awake()
         {
             instance = this;
+            UiText.Bind(Config);
             ToggleKey = Config.Bind("Portrait status", "Toggle key", KeyCode.F10, "Key used to show or hide portrait status bars.");
             FontSize = Config.Bind("Portrait status", "Font size", 20f, new ConfigDescription("Status number font size.", new AcceptableValueRange<float>(10f, 28f)));
             CompactInventory = Config.Bind("Inventory", "Compact categories", false, "Show inventory categories in a compact grid.");
@@ -77,10 +75,10 @@ namespace PortraitStatus
                 migrated.Value = true;
             }
             Visible = false;
-            var harmony = new Harmony("local.portraitstatus");
+            var harmony = new Harmony(PluginGuid);
             harmony.PatchAll();
             ScheduleMemberRemovalPatch.Install(harmony, Logger);
-            Logger.LogInfo("Portrait Status loaded; F9 opens settings");
+            Logger.LogInfo(ModName + " loaded. Press F9 for settings.");
         }
 
         private void Update()
@@ -89,7 +87,13 @@ namespace PortraitStatus
             if (statusSchoolGuid != schoolGuid)
             {
                 statusSchoolGuid = schoolGuid;
-                statusRows.Clear(); portraits.Clear(); portraitRequests.Clear(); pendingStatusEntity = null;
+                statusRows.Clear();
+                nextStatusRows.Clear();
+                sortedStatusRows.Clear();
+                statusSortDirty = true;
+                portraits.Clear();
+                portraitRequests.Clear();
+                pendingStatusEntity = null;
             }
             UpdateMouseCapture();
             UpdateRulers();

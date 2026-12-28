@@ -22,28 +22,29 @@ namespace PortraitStatus
             internal Vector2? DragStart;
             internal ConstructionBlockType DragFilter;
             internal List<Entity> Pending;
-            internal string Message;
+            internal bool NoTargets;
 
             internal Controls(HUDToolPanel_Orders_Deconstruct panel)
             {
                 Panel = panel;
                 Buttons = panel.AddChild(new ContainerWidget());
                 Buttons.SetSize(148f, 160f);
-                Connected = AddButton("级联", "点击建筑，选中与它相连且符合筛选的建筑，再确认拆除。", Mode.Connected, 14f);
-                Box = AddButton("框选", "拖出矩形选中物件，再确认拆除。使用当前拆除筛选。", Mode.Box, 84f);
+                Connected = AddButton(() => UiText.Connected, () => UiText.ConnectedTooltip, Mode.Connected, 14f);
+                Box = AddButton(() => UiText.BoxSelect, () => UiText.BoxTooltip, Mode.Box, 84f);
             }
 
-            private ImageTextButtonWidget AddButton(string title, string tooltip, Mode mode, float top)
+            private ImageTextButtonWidget AddButton(System.Func<string> title, System.Func<string> tooltip, Mode mode, float top)
             {
-                var button = Buttons.AddChild(new ImageTextButtonWidget(title, UIGameStyles.MediumTextButton));
+                var button = Buttons.AddChild(new ImageTextButtonWidget(title(), UIGameStyles.MediumTextButton));
                 button.SetSize(148f, 62f).SetPivot(Widget.Alignment.TopLeft).SetAnchor(Widget.Alignment.TopLeft)
                     .Left().Top(top);
                 button.LabelWidget.SetMargins(0f, 0f, 0f, 0f);
-                button.SetTooltip(_ => tooltip);
+                button.SetTooltip(_ => tooltip());
+                button.AddOnUpdate(_ => button.SetText(title()));
                 button.AddOnClick(_ =>
                 {
                     DragStart = null;
-                    Message = null;
+                    NoTargets = false;
                     Mode = Mode == mode ? Mode.Native : mode;
                     active = Mode == Mode.Native ? null : this;
                 });
@@ -148,14 +149,14 @@ namespace PortraitStatus
             if (controls.Mode == Mode.Box)
             {
                 if (!Input.GetMouseButtonDown(0)) return;
-                controls.Message = null;
+                controls.NoTargets = false;
                 controls.DragStart = mouse;
                 controls.DragFilter = filter;
                 return;
             }
 
             if (GameMouseManager.Instance?.GetMouseClick(0) != true || VoxelGrid.Instance == null) return;
-            controls.Message = null;
+            controls.NoTargets = false;
             var entity = controls.Panel.Hovered?.FirstOrDefault()?.Entity;
             var block = GetBlock(entity);
             if (!Matches(block, filter)) return;
@@ -278,12 +279,12 @@ namespace PortraitStatus
             var targets = ResolveTargets(candidates);
             if (targets.Count == 0)
             {
-                controls.Message = "没有符合筛选且可提交的拆除目标。";
+                controls.NoTargets = true;
                 return;
             }
             var simulation = Simulation.Instance;
             controls.Pending = targets;
-            PopupScreen.Show("确认批量拆除", $"已选中 {targets.Count} 个物件。确定提交拆除？",
+            PopupScreen.Show(UiText.ConfirmDemolition, string.Format(UiText.DemolitionCount, targets.Count),
                 () =>
                 {
                     if (controls.Pending != targets) return;
@@ -350,11 +351,9 @@ namespace PortraitStatus
             }
             GUI.color = oldColor;
             if (active.Pending != null) return;
-            string hint = active.Message ?? (active.Mode == Mode.Connected ? "级联拆除 · 点击建筑选择相连目标" : "框选拆除 · 按住左键拖出矩形");
-            var hintRect = new Rect((Screen.width / scale - 330f) * 0.5f, 72f, 330f, 32f);
-            GUI.DrawTexture(hintRect, background);
-            hintRect.x += 8f;
-            GUI.Label(hintRect, hint, label);
+            string hint = active.NoTargets ? UiText.NoDemolitionTargets :
+                active.Mode == Mode.Connected ? UiText.ConnectedOverlay : UiText.BoxOverlay;
+            Plugin.DrawOverlayHint(scale, hint, label, background, 330f);
         }
     }
 }

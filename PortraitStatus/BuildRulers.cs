@@ -10,6 +10,7 @@ namespace PortraitStatus
     public partial class Plugin
     {
         private enum RulerMode { None, Place, Edit }
+        private enum RulerError { None, InvalidDimensions, LimitReached }
 
         private struct BuildRuler
         {
@@ -32,7 +33,8 @@ namespace PortraitStatus
         private Simulation rulerSimulation;
         private RulerMode rulerMode;
         private ConfigEntry<int> rulerLength, rulerSpacing, rulerCount;
-        private string rulerLengthText, rulerSpacingText, rulerCountText, rulerError;
+        private string rulerLengthText, rulerSpacingText, rulerCountText;
+        private RulerError rulerError;
         private bool rulerInputFocused;
         private int rulerModeEndFrame = -1;
         private int draggedRuler = -1;
@@ -69,29 +71,34 @@ namespace PortraitStatus
         private void DrawRulerSettings()
         {
             GUI.DrawTexture(new Rect(30, 111, 560, 1), borderTexture);
-            rulerLengthText = DrawRulerNumber(38, "单把长度（格）", "RulerLength", rulerLengthText);
-            rulerSpacingText = DrawRulerNumber(222, "起点间距（格）", "RulerSpacing", rulerSpacingText);
-            rulerCountText = DrawRulerNumber(406, "批量数量", "RulerCount", rulerCountText);
+            rulerLengthText = DrawRulerNumber(38, UiText.RulerLength, "RulerLength", rulerLengthText);
+            rulerSpacingText = DrawRulerNumber(222, UiText.RulerSpacing, "RulerSpacing", rulerSpacingText);
+            rulerCountText = DrawRulerNumber(406, UiText.RulerCount, "RulerCount", rulerCountText);
             rulerInputFocused = GUI.GetNameOfFocusedControl()?.StartsWith("Ruler", System.StringComparison.Ordinal) == true;
 
-            GUI.Label(new Rect(38, 189, 550, 29), "标尺从左向右排列，间距按相邻两把的起点计算。", mutedStyle);
-            GUI.Label(new Rect(38, 215, 550, 29), "编辑时左键拖动、右键移除，Esc 退出。", mutedStyle);
-            GUI.Label(new Rect(38, 241, 550, 27), rulerError ??
-                (Simulation.Instance == null ? "载入存档后即可放置标尺。" : $"场景标尺 {rulers.Count} 把 · 本次载入有效"), mutedStyle);
+            GUI.Label(new Rect(38, 189, 550, 29), UiText.RulerSpacingHint, mutedStyle);
+            GUI.Label(new Rect(38, 215, 550, 29), UiText.RulerEditHint, mutedStyle);
+            string status = rulerError switch
+            {
+                RulerError.InvalidDimensions => string.Format(UiText.RulerInvalidInput, MaxSpan, MaxBatch),
+                RulerError.LimitReached => string.Format(UiText.RulerLimit, MaxRulers),
+                _ => Simulation.Instance == null ? UiText.RulerLoadSchool : string.Format(UiText.RulerCountStatus, rulers.Count)
+            };
+            GUI.Label(new Rect(38, 241, 550, 27), status, mutedStyle);
 
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && Simulation.Instance != null;
-            if (GUI.Button(new Rect(38, 277, 166, 37), "放置一批", buttonStyle)) BeginRulerPlacement();
+            if (GUI.Button(new Rect(38, 277, 166, 37), UiText.PlaceRulers, buttonStyle)) BeginRulerPlacement();
             GUI.enabled = enabled && Simulation.Instance != null && rulers.Count > 0;
-            if (GUI.Button(new Rect(222, 277, 166, 37), "移动或移除", buttonStyle)) BeginRulerMode(RulerMode.Edit);
-            if (GUI.Button(new Rect(406, 277, 169, 37), "清除标尺", buttonStyle))
+            if (GUI.Button(new Rect(222, 277, 166, 37), UiText.EditRulers, buttonStyle)) BeginRulerMode(RulerMode.Edit);
+            if (GUI.Button(new Rect(406, 277, 169, 37), UiText.ClearRulers, buttonStyle))
             {
                 rulers.Clear();
-                rulerError = null;
+                rulerError = RulerError.None;
             }
             GUI.enabled = enabled;
 
-            if (GUI.Button(new Rect(405, 325, 170, 42), "关闭", buttonStyle))
+            if (GUI.Button(new Rect(405, 325, 170, 42), UiText.Close, buttonStyle))
             {
                 panelOpen = false;
                 rulerInputFocused = false;
@@ -113,12 +120,12 @@ namespace PortraitStatus
                 !int.TryParse(rulerSpacingText, out int spacing) || spacing < 1 || spacing > MaxSpan ||
                 !int.TryParse(rulerCountText, out int count) || count < 1 || count > MaxBatch)
             {
-                rulerError = $"长度和间距可填 1–{MaxSpan}，数量可填 1–{MaxBatch}。";
+                rulerError = RulerError.InvalidDimensions;
                 return;
             }
             if (rulers.Count + count > MaxRulers)
             {
-                rulerError = $"最多保留 {MaxRulers} 把标尺，请先移除一些。";
+                rulerError = RulerError.LimitReached;
                 return;
             }
 
@@ -130,7 +137,7 @@ namespace PortraitStatus
 
         private void BeginRulerMode(RulerMode mode)
         {
-            rulerError = null;
+            rulerError = RulerError.None;
             rulerMode = mode;
             panelOpen = false;
             rulerInputFocused = false;
@@ -157,7 +164,7 @@ namespace PortraitStatus
             {
                 EndRulerMode();
                 rulers.Clear();
-                rulerError = null;
+                rulerError = RulerError.None;
                 rulerSimulation = Simulation.Instance;
             }
             if (rulerMode == RulerMode.None) return;
@@ -279,10 +286,8 @@ namespace PortraitStatus
                 for (int i = 0; i < rulerCount.Value; i++) DrawWorldRuler(camera, BatchRuler(cell, i), scale, true);
 
             if (rulerMode == RulerMode.None) return;
-            var hint = new Rect((Screen.width / scale - 480f) * 0.5f, 72f, 480f, 35f);
-            GUI.DrawTexture(hint, panelTexture);
-            GUI.Label(new Rect(hint.x + 12f, hint.y, hint.width - 24f, hint.height),
-                rulerMode == RulerMode.Place ? "建造标尺 · 左键放置一批 · Esc 取消" : "建造标尺 · 左键拖动 · 右键移除 · Esc 退出", labelStyle);
+            DrawOverlayHint(scale, rulerMode == RulerMode.Place ? UiText.RulerPlaceOverlay : UiText.RulerEditOverlay,
+                overlayHintStyle, panelTexture, 480f);
         }
 
         private void DrawWorldRuler(Camera camera, BuildRuler ruler, float scale, bool highlighted)
@@ -323,9 +328,11 @@ namespace PortraitStatus
                 }
             }
             var center = (start + finish) * 0.5f;
-            var label = new Rect(center.x - 23f, center.y - 32f, 46f, 22f);
+            var content = new GUIContent(string.Format(UiText.RulerTileCount, ruler.Length));
+            float labelWidth = Mathf.Max(46f, mutedStyle.CalcSize(content).x + 10f);
+            var label = new Rect(center.x - labelWidth * 0.5f, center.y - 32f, labelWidth, 22f);
             GUI.DrawTexture(label, panelTexture);
-            GUI.Label(new Rect(label.x + 5f, label.y, label.width, label.height), ruler.Length + "格", mutedStyle);
+            GUI.Label(new Rect(label.x + 5f, label.y, labelWidth - 10f, label.height), content, mutedStyle);
         }
     }
 }

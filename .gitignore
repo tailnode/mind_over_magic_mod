@@ -7,3 +7,4 @@ PortraitStatus/*.pdb
 bin/
 obj/
 .vs/
+/dist/

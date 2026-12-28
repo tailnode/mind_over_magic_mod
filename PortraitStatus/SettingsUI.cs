@@ -1,15 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Text;
-using BepInEx;
-using BepInEx.Configuration;
-using InputManager = CommonSpark.InputManager;
-using HarmonyLib;
-using KleiWidgets;
-using Model;
 using UnityEngine;
-using View;
 
 namespace PortraitStatus
 {
@@ -17,25 +6,22 @@ namespace PortraitStatus
     {
         private enum SettingsTab { Status, Todos, Features, Rulers }
         private SettingsTab settingsTab;
-        private GUIStyle selectedTabStyle, featureTitleStyle, featureDescriptionStyle;
+        private GUIStyle selectedTabStyle, featureTitleStyle, featureDescriptionStyle, statusSortStyle;
+        private GUIStyle overlayHintStyle;
         private Vector2 featureScroll;
+        private ModLanguage featureLanguage;
+        private (GUIContent Title, GUIContent Description, float Height)[] featureRows;
+        private float featureHeight;
 
-        private static readonly (GUIContent Title, GUIContent Description)[] Features =
-        {
-            (new GUIContent("角色状态"), new GUIContent("查看头像、等级、生命、法力、当前和目标信念及正在做的事。可切换排序，点击头像可选中角色。")),
-            (new GUIContent("共同活动"), new GUIContent("从角色状态面板切换到「共同活动」，查看谁想共用卧室、一起用餐或一起娱乐，以及偏好是否相互。")),
-            (new GUIContent("待办清单"), new GUIContent("在设置中添加、编辑、删除和勾选待办。拖动 ≡ 调整顺序，每所学校分别保存。")),
-            (new GUIContent("日程"), new GUIContent("用「<」和「>」将整行提前或推迟一小时，点「复制」生成自定义日程。右键移除自定义日程中的角色，群组会展开为其余成员的个人名单。可将角色拖到自定义日程的筛选框。")),
-            (new GUIContent("建造标尺"), new GUIContent("在 F9 设置的「建造标尺」中设定长度、起点间距和数量。可批量放置，再单独拖动标尺。")),
-            (new GUIContent("批量拆除"), new GUIContent("在拆除工具选择筛选后，可级联选中相连建筑，或拖出矩形框选。确认后提交拆除任务。")),
-            (new GUIContent("角色详情"), new GUIContent("在日程、群组或禁用餐食列表左键点击角色名，打开该角色的详情。")),
-            (new GUIContent("库存布局"), new GUIContent("用库存搜索栏旁的「列表 / 紧凑」切换布局。紧凑模式将分类排成四列，按住 Shift 可同时展开多个分类。搜索时使用列表。")),
-            (new GUIContent("制作库存"), new GUIContent("制作队列和配方列表会在名称旁显示成品的当前库存。"))
-        };
+        private const float FeatureTitleWidth = 113f;
+        private const float FeatureDescriptionX = 123f;
+        private const float FeatureDescriptionWidth = 395f;
+        private const float FeatureTopPadding = 8f;
+        private static float PanelScale => Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
 
         private bool PointerInsidePanel()
         {
-            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            float scale = PanelScale;
             Vector3 mouse = Input.mousePosition;
             Vector2 position = new Vector2(mouse.x / scale, (Screen.height - mouse.y) / scale);
             return (panelOpen && centered && window.Contains(position)) || (Visible && statusCentered && statusWindow.Contains(position));
@@ -65,14 +51,14 @@ namespace PortraitStatus
         {
             if (!panelOpen && !Visible && rulers.Count == 0 && rulerMode == RulerMode.None && !DemolitionTools.HasOverlay) return;
             EnsureStyles();
-            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            float scale = PanelScale;
             if (!centered) { window.x = (Screen.width / scale - window.width) / 2f; window.y = (Screen.height / scale - window.height) / 2f; centered = true; }
             Matrix4x4 previous = GUI.matrix;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             if (Event.current.type == EventType.Repaint)
             {
                 DrawWorldRulers(scale);
-                DemolitionTools.DrawOverlay(scale, labelStyle, panelTexture);
+                DemolitionTools.DrawOverlay(scale, overlayHintStyle, panelTexture);
             }
             if (panelOpen) window = GUI.Window(1847291, window, DrawSettings, GUIContent.none, panelStyle);
             if (Visible)
@@ -108,7 +94,8 @@ namespace PortraitStatus
             panelStyle.hover.background = panelTexture; panelStyle.onHover.background = panelTexture; panelStyle.padding = new RectOffset(0, 0, 0, 0);
             labelStyle = new GUIStyle(GUI.skin.label) { font = panelFont, fontSize = 20, alignment = TextAnchor.MiddleLeft };
             labelStyle.normal.textColor = new Color32(223, 218, 183, 255);
-            titleStyle = new GUIStyle(labelStyle) { fontSize = 27, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            overlayHintStyle = new GUIStyle(labelStyle) { fontSize = 17, wordWrap = true };
+            titleStyle = new GUIStyle(labelStyle) { fontSize = 27, fontStyle = FontStyle.Bold };
             titleStyle.normal.textColor = new Color32(229, 222, 154, 255);
             headingStyle = new GUIStyle(labelStyle) { fontSize = 21, fontStyle = FontStyle.Bold };
             headingStyle.normal.textColor = new Color32(199, 194, 128, 255);
@@ -119,7 +106,11 @@ namespace PortraitStatus
             buttonStyle.normal.textColor = buttonStyle.hover.textColor = buttonStyle.active.textColor = new Color32(235, 227, 170, 255);
             selectedTabStyle = new GUIStyle(buttonStyle) { fontStyle = FontStyle.Bold };
             selectedTabStyle.normal.background = buttonHoverTexture;
-            featureTitleStyle = new GUIStyle(headingStyle) { fontSize = 19, alignment = TextAnchor.UpperLeft, clipping = TextClipping.Overflow };
+            statusSortStyle = new GUIStyle(buttonStyle) { fontSize = 16, padding = new RectOffset(2, 2, 0, 0) };
+            featureTitleStyle = new GUIStyle(headingStyle)
+            {
+                fontSize = 19, alignment = TextAnchor.UpperLeft, wordWrap = true, clipping = TextClipping.Overflow
+            };
             featureDescriptionStyle = new GUIStyle(labelStyle)
             {
                 fontSize = 17,
@@ -140,6 +131,17 @@ namespace PortraitStatus
             checkStyle.normal.textColor = new Color32(232, 224, 157, 255);
         }
 
+        internal static void DrawOverlayHint(float scale, string text, GUIStyle style, Texture2D background, float minWidth)
+        {
+            var content = new GUIContent(text);
+            float screenWidth = Screen.width / scale;
+            float width = Mathf.Max(32f, Mathf.Min(screenWidth - 24f, Mathf.Max(minWidth, style.CalcSize(content).x + 24f)));
+            float height = Mathf.Max(32f, style.CalcHeight(content, width - 24f) + 8f);
+            var hint = new Rect((screenWidth - width) * 0.5f, 72f, width, height);
+            GUI.DrawTexture(hint, background);
+            GUI.Label(new Rect(hint.x + 12f, hint.y, width - 24f, height), content, style);
+        }
+
         private void DrawSettings(int id)
         {
             GUI.DrawTexture(new Rect(0, 0, window.width, 2), borderTexture);
@@ -147,11 +149,13 @@ namespace PortraitStatus
             GUI.DrawTexture(new Rect(0, 0, 2, window.height), borderTexture);
             GUI.DrawTexture(new Rect(window.width - 2, 0, 2, window.height), borderTexture);
             GUI.DrawTexture(new Rect(3, 3, window.width - 6, 55), headerTexture);
-            GUI.Label(new Rect(16, 4, window.width - 32, 50), "模组设置", titleStyle);
-            DrawSettingsTab(SettingsTab.Status, "角色状态", 30);
-            DrawSettingsTab(SettingsTab.Todos, "待办清单", 172);
-            DrawSettingsTab(SettingsTab.Features, "功能一览", 314);
-            DrawSettingsTab(SettingsTab.Rulers, "建造标尺", 456);
+            GUI.Label(new Rect(24, 4, 360, 50), UiText.SettingsTitle, titleStyle);
+            DrawLanguageButton(new Rect(412, 12, 82, 36), "中文", ModLanguage.Chinese);
+            DrawLanguageButton(new Rect(503, 12, 92, 36), "English", ModLanguage.English);
+            DrawSettingsTab(SettingsTab.Status, UiText.Status, 30);
+            DrawSettingsTab(SettingsTab.Todos, UiText.Todos, 172);
+            DrawSettingsTab(SettingsTab.Features, UiText.Features, 314);
+            DrawSettingsTab(SettingsTab.Rulers, UiText.Rulers, 456);
             switch (settingsTab)
             {
                 case SettingsTab.Todos: DrawTodos(); break;
@@ -160,6 +164,16 @@ namespace PortraitStatus
                 default: DrawStatusSettings(); break;
             }
             GUI.DragWindow(new Rect(0, 0, window.width, 58));
+        }
+
+        private void DrawLanguageButton(Rect bounds, string name, ModLanguage language)
+        {
+            bool selected = UiText.Language == language;
+            if (GUI.Button(bounds, name, selected ? selectedTabStyle : buttonStyle) && !selected)
+            {
+                UiText.Language = language;
+                BatchErrands.ClosePicker();
+            }
         }
 
         private void DrawSettingsTab(SettingsTab tab, string title, float x)
@@ -177,41 +191,56 @@ namespace PortraitStatus
         private void DrawFeatures()
         {
             GUI.DrawTexture(new Rect(30, 111, 560, 1), borderTexture);
+            UpdateFeatureRows();
             var area = new Rect(35, 119, 550, 197);
-            const float titleWidth = 110f;
-            const float descriptionX = 117f;
-            const float descriptionWidth = 401f;
-            const float topPadding = 8f;
-            const float bottomPadding = 12f;
-            float RowHeight(GUIContent title, GUIContent description) => Mathf.Ceil(Mathf.Max(
-                featureTitleStyle.CalcHeight(title, titleWidth),
-                featureDescriptionStyle.CalcHeight(description, descriptionWidth))) + topPadding + bottomPadding;
-
-            float contentHeight = 0f;
-            foreach (var feature in Features)
-                contentHeight += RowHeight(feature.Title, feature.Description);
-
-            featureScroll = GUI.BeginScrollView(area, featureScroll, new Rect(0, 0, 525, contentHeight));
+            featureScroll = GUI.BeginScrollView(area, featureScroll, new Rect(0, 0, 525, featureHeight));
             float y = 0f;
-            foreach (var feature in Features)
+            foreach (var feature in featureRows)
             {
-                float height = RowHeight(feature.Title, feature.Description);
-                GUI.Label(new Rect(3, y + topPadding, titleWidth, height - topPadding), feature.Title, featureTitleStyle);
-                GUI.Label(new Rect(descriptionX, y + topPadding, descriptionWidth, height - topPadding), feature.Description, featureDescriptionStyle);
-                y += height;
-                if (y < contentHeight) GUI.DrawTexture(new Rect(3, y - 1, 517, 1), borderTexture);
+                GUI.Label(new Rect(3, y + FeatureTopPadding, FeatureTitleWidth, feature.Height - FeatureTopPadding), feature.Title, featureTitleStyle);
+                GUI.Label(new Rect(FeatureDescriptionX, y + FeatureTopPadding, FeatureDescriptionWidth, feature.Height - FeatureTopPadding),
+                    feature.Description, featureDescriptionStyle);
+                y += feature.Height;
+                if (y < featureHeight) GUI.DrawTexture(new Rect(3, y - 1, 517, 1), borderTexture);
             }
             GUI.EndScrollView();
 
-            GUI.Label(new Rect(38, 329, 355, 42), "角色状态快捷键 " + ToggleKey.Value, mutedStyle);
-            if (GUI.Button(new Rect(405, 325, 170, 42), "关闭", buttonStyle)) panelOpen = false;
+            GUI.Label(new Rect(38, 329, 355, 42), string.Format(UiText.StatusShortcut, ToggleKey.Value), mutedStyle);
+            if (GUI.Button(new Rect(405, 325, 170, 42), UiText.Close, buttonStyle)) panelOpen = false;
+        }
+
+        private void UpdateFeatureRows()
+        {
+            if (featureRows != null && featureLanguage == UiText.Language) return;
+            featureLanguage = UiText.Language;
+            featureScroll = Vector2.zero;
+            featureHeight = 0f;
+            var features = new[]
+            {
+                (UiText.Status, UiText.FeatureStatus), (UiText.Social, UiText.FeatureSocial),
+                (UiText.Todos, UiText.FeatureTodos), (UiText.BatchAssign, UiText.FeatureBatch),
+                (UiText.Schedules, UiText.FeatureSchedules), (UiText.Rulers, UiText.FeatureRulers),
+                (UiText.BatchDemolition, UiText.FeatureDemolition), (UiText.CharacterDetails, UiText.FeatureDetails),
+                (UiText.InventoryLayout, UiText.FeatureInventory), (UiText.CraftStock, UiText.FeatureCrafting)
+            };
+            featureRows = new (GUIContent, GUIContent, float)[features.Length];
+            for (int index = 0; index < features.Length; index++)
+            {
+                var title = new GUIContent(features[index].Item1);
+                var description = new GUIContent(features[index].Item2);
+                float height = Mathf.Ceil(Mathf.Max(featureTitleStyle.CalcHeight(title, FeatureTitleWidth),
+                    featureDescriptionStyle.CalcHeight(description, FeatureDescriptionWidth))) + FeatureTopPadding + 12f;
+                featureRows[index] = (title, description, height);
+                featureHeight += height;
+            }
         }
 
         private void DrawStatusSettings()
         {
             GUI.DrawTexture(new Rect(30, 111, 560, 1), borderTexture);
-            GUI.Label(new Rect(38, 129, 300, 40), "显示 / 隐藏快捷键", labelStyle);
-            if (GUI.Button(new Rect(375, 129, 200, 42), capturingKey ? "请按下新按键" : ToggleKey.Value + "   更改", buttonStyle)) capturingKey = true;
+            GUI.Label(new Rect(38, 129, 300, 40), UiText.ToggleShortcut, labelStyle);
+            string keyLabel = capturingKey ? UiText.PressNewKey : string.Format(UiText.ChangeKey, ToggleKey.Value);
+            if (GUI.Button(new Rect(375, 129, 200, 42), keyLabel, buttonStyle)) capturingKey = true;
             if (capturingKey && Event.current.type == EventType.KeyDown)
             {
                 KeyCode key = Event.current.keyCode;
@@ -223,13 +252,13 @@ namespace PortraitStatus
                 }
                 Event.current.Use();
             }
-            GUI.Label(new Rect(38, 190, 300, 35), "状态数字大小", labelStyle);
+            GUI.Label(new Rect(38, 190, 300, 35), UiText.FontSize, labelStyle);
             GUI.Label(new Rect(528, 190, 50, 35), FontSize.Value.ToString("0"), headingStyle);
             GUI.DrawTexture(new Rect(40, 254, 535, 2), trackTexture);
             float size = Mathf.Round(GUI.HorizontalSlider(new Rect(40, 243, 535, 24), FontSize.Value, 10f, 28f, trackStyle, thumbStyle));
             if (size != FontSize.Value) FontSize.Value = size;
-            GUI.Label(new Rect(38, 281, 530, 28), "F9 打开设置 · Esc 取消按键选择", mutedStyle);
-            if (GUI.Button(new Rect(405, 325, 170, 42), "关闭", buttonStyle)) { panelOpen = false; capturingKey = false; }
+            GUI.Label(new Rect(38, 281, 530, 28), UiText.SettingsHint, mutedStyle);
+            if (GUI.Button(new Rect(405, 325, 170, 42), UiText.Close, buttonStyle)) { panelOpen = false; capturingKey = false; }
         }
 
     }

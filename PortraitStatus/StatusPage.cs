@@ -1,11 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Text;
-using BepInEx;
-using BepInEx.Configuration;
-using InputManager = CommonSpark.InputManager;
-using HarmonyLib;
+using System.Text.RegularExpressions;
 using KleiWidgets;
 using Model;
 using UnityEngine;
@@ -15,6 +10,18 @@ namespace PortraitStatus
 {
     public partial class Plugin
     {
+        private static readonly Regex ActivityMarkup = new Regex("<[^>]*>");
+        private static readonly GUIContent StatusLineSample = new GUIContent("Ag");
+        private static readonly SortField[] StatusSortFields =
+        {
+            SortField.Conviction, SortField.TargetConviction, SortField.Health, SortField.Mana, SortField.Level, SortField.Original
+        };
+        private List<StatusRow> nextStatusRows = new List<StatusRow>();
+        private readonly List<StatusRow> sortedStatusRows = new List<StatusRow>();
+        private bool statusSortDirty = true;
+        private SortField lastStatusSort;
+        private bool lastStatusDescending;
+
         internal static void CaptureStatus()
         {
             if (instance == null || !Visible || Simulation.Instance == null) return;
@@ -24,13 +31,13 @@ namespace PortraitStatus
 
         private void RefreshStatus()
         {
-            var next = new List<StatusRow>();
+            nextStatusRows.Clear();
             foreach (var entry in ViewCharacterUtils.EnumerateInStandardOrder(true))
             {
                 CharacterComponent character = entry.Item1;
                 if (character == null || character.Entity == null || character.Entity.HasComponent<GhostComponent>()) continue;
                 var entity = character.Entity;
-                var row = new StatusRow { Character = character, Name = EntityUtils.GetDisplayName(entity), Order = next.Count };
+                var row = new StatusRow { Character = character, Name = EntityUtils.GetDisplayName(entity), Order = nextStatusRows.Count };
                 CharacterLevelComponent level; RoleComponent role; HitPointComponent hp; ManaComponent mana; NeedsComponent mood;
                 if (entity.TryGetComponent<CharacterLevelComponent>(out level)) row.Level = level.Level;
                 if (entity.TryGetComponent<RoleComponent>(out role) && UIResources.Instance != null) { row.SkillIcon = UIResources.Instance.GetSkillIcons(role.AttackSkill); row.SkillColor = UIGameColors.GetSkillColor(role.AttackSkill); }
@@ -41,7 +48,7 @@ namespace PortraitStatus
                 if (entity.TryGetComponent<BehaviorStackComponent>(out behavior))
                 {
                     string description = behavior.BehaviorStack.Count > 0 ? behavior.BehaviorStack[0].Description() : behavior.Config.NoBehaviorsText;
-                    row.Activity = System.Text.RegularExpressions.Regex.Replace(description ?? "", "<[^>]*>", "").Replace('\n', ' ').Trim();
+                    row.Activity = ActivityMarkup.Replace(description ?? "", "").Replace('\n', ' ').Trim();
                 }
                 if (!portraits.ContainsKey(character) && !portraitRequests.Contains(character) && CharacterSpriteCacheManager.Instance != null)
                 {
@@ -50,35 +57,30 @@ namespace PortraitStatus
                     CharacterSpriteCacheManager.Instance.GetSpriteForCharacter(character, CharacterSpriteCacheManager.RenderType.Selected, (c, s) => { if (requestedSchool == statusSchoolGuid && c != null && s != null) portraits[c] = s; }, false);
                 }
                 Sprite portrait; if (portraits.TryGetValue(character, out portrait)) row.Portrait = portrait;
-                next.Add(row);
+                nextStatusRows.Add(row);
             }
-            statusRows = next;
+            (statusRows, nextStatusRows) = (nextStatusRows, statusRows);
+            statusSortDirty = true;
         }
 
         private void DrawStatus(int id)
         {
             GUI.DrawTexture(new Rect(0, 0, statusWindow.width, 2), borderTexture);
             GUI.DrawTexture(new Rect(3, 3, statusWindow.width - 6, 55), headerTexture);
-            if (GUI.Button(new Rect(statusWindow.width - 90, 10, 70, 40), "关闭", buttonStyle)) Visible = false;
-            if (GUI.Button(new Rect(18, 10, 140, 40), (socialPage ? "" : "◆ ") + "角色状态", buttonStyle)) socialPage = false;
-            if (GUI.Button(new Rect(168, 10, 140, 40), (socialPage ? "◆ " : "") + "共同活动", buttonStyle)) socialPage = true;
+            if (GUI.Button(new Rect(statusWindow.width - 90, 10, 70, 40), UiText.Close, buttonStyle)) Visible = false;
+            if (GUI.Button(new Rect(18, 10, 140, 40), (socialPage ? "" : "◆ ") + UiText.Status, buttonStyle)) socialPage = false;
+            if (GUI.Button(new Rect(168, 10, 140, 40), (socialPage ? "◆ " : "") + UiText.Social, buttonStyle)) socialPage = true;
             if (socialPage) { DrawSocialPreferences(); GUI.DragWindow(new Rect(320, 0, Mathf.Max(0, statusWindow.width - 420), 58)); return; }
-            SortField[] fields = { SortField.Conviction, SortField.TargetConviction, SortField.Health, SortField.Mana, SortField.Level, SortField.Original };
-            string[] names = { "信念", "目标信念", "生命", "法力", "等级", "原顺序" };
-            GUI.Label(new Rect(18, 60, 55, 32), "排序", mutedStyle);
-            for (int f = 0; f < fields.Length; f++)
-                if (GUI.Button(new Rect(75 + f * 95, 60, 90, 32), (sortField.Value == fields[f] ? "◆ " : "") + names[f], buttonStyle)) sortField.Value = fields[f];
-            if (GUI.Button(new Rect(650, 60, 145, 32), sortDescending.Value ? "从高到低" : "从低到高", buttonStyle)) sortDescending.Value = !sortDescending.Value;
-            var characters = new List<StatusRow>(statusRows);
-            if (sortField.Value != SortField.Original) characters.Sort(CompareStatus);
+            DrawStatusSort();
+            var characters = GetSortedStatusRows();
             float unit = 1f, rowHeight = 0f, nameHeight = 0f, activityOffset = 0f;
             int rows = 1, columns = 1;
             for (int pass = 0; pass < 8; pass++)
             {
                 itemStyle.fontSize = Mathf.Max(8, Mathf.RoundToInt(13 * unit));
-                float textHeight = itemStyle.CalcSize(new GUIContent("正在睡觉 Ag")).y + 4f * unit;
+                float textHeight = itemStyle.CalcSize(StatusLineSample).y + 4f * unit;
                 mutedStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(13 * unit));
-                nameHeight = mutedStyle.CalcSize(new GUIContent("角色名字 Ag")).y + 4f * unit;
+                nameHeight = mutedStyle.CalcSize(StatusLineSample).y + 4f * unit;
                 activityOffset = 65f * unit + nameHeight + 2f * unit;
                 rowHeight = Mathf.Max(100 * unit, activityOffset + textHeight + 4 * unit);
                 rows = Mathf.Max(1, Mathf.FloorToInt((statusWindow.height - 120) / rowHeight));
@@ -102,9 +104,9 @@ namespace PortraitStatus
                 GUI.Label(new Rect(x, y + 65 * unit, 100 * unit, nameHeight), character.Name, mutedStyle);
                 labelStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(FontSize.Value * 0.7f * unit));
                 float sx = x + 105 * unit;
-                if (!float.IsNaN(character.Health)) { GUI.Label(new Rect(sx, y, 155 * unit, 19 * unit), "生命 " + (int)character.Health + "/" + (int)character.HealthMax, labelStyle); DrawStatusBar(sx, y + 19 * unit, 135 * unit, character.Health, character.HealthMax, Color.green); }
-                if (!float.IsNaN(character.Mana)) { GUI.Label(new Rect(sx, y + 25 * unit, 155 * unit, 19 * unit), "法力 " + (int)character.Mana + "/" + (int)character.ManaMax, labelStyle); DrawStatusBar(sx, y + 44 * unit, 135 * unit, character.Mana, character.ManaMax, Color.cyan); }
-                if (!float.IsNaN(character.Mood)) { GUI.Label(new Rect(sx, y + 50 * unit, 155 * unit, 19 * unit), "信念 " + Mathf.RoundToInt(character.Mood * 100) + "%", labelStyle); DrawStatusBar(sx, y + 69 * unit, 135 * unit, character.Mood, character.MoodMax, new Color(0.8f, 0.7f, 0.35f)); if (!float.IsNaN(character.MoodTarget) && character.MoodMax > 0 && UIResources.Instance != null) { float tx = sx + 135 * unit * Mathf.Clamp01(character.MoodTarget / character.MoodMax); DrawSprite(new Rect(tx - 5 * unit, y + 69 * unit, 10 * unit, 10 * unit), UIResources.Instance.Selectedentity_Sanity_TargetArrow); } }
+                DrawResource(sx, y, unit, UiText.Health, character.Health, character.HealthMax, Color.green);
+                DrawResource(sx, y + 25 * unit, unit, UiText.Mana, character.Mana, character.ManaMax, Color.cyan);
+                DrawConviction(sx, y + 50 * unit, unit, character);
                 if (!string.IsNullOrEmpty(character.Activity))
                 {
                     itemStyle.fontSize = Mathf.Max(8, Mathf.RoundToInt(13 * unit));
@@ -117,6 +119,67 @@ namespace PortraitStatus
             }
             labelStyle.fontSize = 20; mutedStyle.fontSize = 16;
             GUI.DragWindow(new Rect(320, 0, Mathf.Max(0, statusWindow.width - 420), 58));
+        }
+
+        private void DrawStatusSort()
+        {
+            const float firstButtonX = 55f;
+            const float gap = 5f;
+            float orderWidth = Mathf.Clamp(statusWindow.width * 0.2f, 66f, 125f);
+            float width = Mathf.Clamp((statusWindow.width - firstButtonX - orderWidth - 18f) / StatusSortFields.Length - gap, 25f, 99f);
+            statusSortStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(width * 0.18f), 10, 16);
+            GUI.Label(new Rect(18, 60, 38, 32), UiText.Sort, mutedStyle);
+            float x = firstButtonX;
+            foreach (var field in StatusSortFields)
+            {
+                string text = field switch
+                {
+                    SortField.Conviction => UiText.Conviction,
+                    SortField.TargetConviction => UiText.TargetConviction,
+                    SortField.Health => UiText.Health,
+                    SortField.Mana => UiText.Mana,
+                    SortField.Level => UiText.Level,
+                    _ => UiText.OriginalOrder
+                };
+                statusSortStyle.normal.background = field == sortField.Value ? buttonHoverTexture : buttonTexture;
+                if (GUI.Button(new Rect(x, 60, width, 32), text, statusSortStyle)) sortField.Value = field;
+                x += width + gap;
+            }
+            statusSortStyle.normal.background = buttonTexture;
+            if (GUI.Button(new Rect(x, 60, orderWidth, 32), sortDescending.Value ? UiText.Descending : UiText.Ascending, statusSortStyle))
+                sortDescending.Value = !sortDescending.Value;
+        }
+
+        private List<StatusRow> GetSortedStatusRows()
+        {
+            if (sortField.Value == SortField.Original) return statusRows;
+            if (!statusSortDirty && lastStatusSort == sortField.Value && lastStatusDescending == sortDescending.Value)
+                return sortedStatusRows;
+
+            sortedStatusRows.Clear();
+            sortedStatusRows.AddRange(statusRows);
+            sortedStatusRows.Sort(CompareStatus);
+            lastStatusSort = sortField.Value;
+            lastStatusDescending = sortDescending.Value;
+            statusSortDirty = false;
+            return sortedStatusRows;
+        }
+
+        private void DrawResource(float x, float y, float unit, string title, float value, float maximum, Color color)
+        {
+            if (float.IsNaN(value)) return;
+            GUI.Label(new Rect(x, y, 155 * unit, 19 * unit), $"{title} {(int)value}/{(int)maximum}", labelStyle);
+            DrawStatusBar(x, y + 19 * unit, 135 * unit, value, maximum, color);
+        }
+
+        private void DrawConviction(float x, float y, float unit, StatusRow character)
+        {
+            if (float.IsNaN(character.Mood)) return;
+            GUI.Label(new Rect(x, y, 155 * unit, 19 * unit), $"{UiText.Conviction} {Mathf.RoundToInt(character.Mood * 100)}%", labelStyle);
+            DrawStatusBar(x, y + 19 * unit, 135 * unit, character.Mood, character.MoodMax, new Color(0.8f, 0.7f, 0.35f));
+            if (float.IsNaN(character.MoodTarget) || character.MoodMax <= 0 || UIResources.Instance == null) return;
+            float targetX = x + 135 * unit * Mathf.Clamp01(character.MoodTarget / character.MoodMax);
+            DrawSprite(new Rect(targetX - 5 * unit, y + 19 * unit, 10 * unit, 10 * unit), UIResources.Instance.Selectedentity_Sanity_TargetArrow);
         }
 
         private void SelectNativeCharacter(CharacterComponent character)
