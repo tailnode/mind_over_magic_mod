@@ -10,7 +10,7 @@ School Toolkit is a BepInEx 5 quality-of-life mod for the Windows Steam version 
 2. Close the game. Extract the `SchoolToolkit` release ZIP into the folder containing `mindovermagic.exe`. The plugin uses the existing `BepInEx/plugins/PortraitStatus/PortraitStatus.dll` path so upgrades replace the previous DLL and retain settings.
 3. Launch the game and press **F9**. Click **English** or **中文** at the top. The mod remembers your choice. New installs and existing configurations without a language setting start in Chinese.
 
-The language choice controls mod text. Names, task labels, and warnings supplied by the game follow the game's own language setting.
+The language choice covers mod text and task names inside the Batch Assign menu. The native game interface, character names, and game warnings still follow the game's language setting.
 
 ## Features
 

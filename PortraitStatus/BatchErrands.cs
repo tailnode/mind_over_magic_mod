@@ -84,7 +84,8 @@ namespace PortraitStatus
             if (targets.Count == 0) return;
             var errands = targets.Select(target => (target.GetComponent(type) ?? ParentBlock(target)?.GetComponent(type))
                 as BaseErrandComponent).Where(CanOrder).Distinct().ToList();
-            OpenWorkers(simulation, provider.GetButtonText(targets[0]), errands);
+            string task = string.Join(" / ", errands.Select(errand => errand.GetJobType()).Distinct().Select(GetTaskName));
+            OpenWorkers(simulation, task, errands);
         }
 
         private static void OpenTasks()
@@ -97,11 +98,15 @@ namespace PortraitStatus
                 .Where(CanOrder)
                 .Where(errand => targets.Contains(errand.Entity) || targets.Contains(errand.GetSecondaryEntityForPlayerOrder()))
                 .GroupBy(errand => errand.GetJobType())
-                .Select(group => new { Name = EnumNames.JobType.Definition((int)group.Key).DisplayName.ToString(), Errands = group.ToList() })
+                .Select(group => new { Name = GetTaskName(group.Key), Errands = group.ToList() })
                 .OrderBy(task => task.Name).ToList();
             Picker.Show(tasks.Count == 0 ? UiText.BatchNoTasks : UiText.BatchChooseTask, tasks.Select(task =>
-                new Choice($"{task.Name}（{task.Errands.Count}）", () => OpenWorkers(simulation, task.Name, task.Errands))));
+                new Choice(string.Format(UiText.BatchTaskCount, task.Name, task.Errands.Count),
+                    () => OpenWorkers(simulation, task.Name, task.Errands))));
         }
+
+        private static string GetTaskName(JobType jobType) =>
+            UiText.BatchTaskName(EnumNames.JobType.Definition((int)jobType)?.DisplayName, jobType.ToString());
 
         private static bool CanReceiveOrders(Entity worker) =>
             IsLiveTarget(worker) && (worker.HasComponent<StaffComponent>() || worker.HasComponent<StudentComponent>()) &&

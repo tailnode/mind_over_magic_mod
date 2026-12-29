@@ -173,6 +173,56 @@ try
     }
     bindLanguage.Invoke(null, new[] { Activator.CreateInstance(configType, languagePath, false)! });
     Check("重读 BepInEx 配置后保留英语", Equals(language.GetValue(null), english));
+
+    var managerType = GameType("Model.LocalizationManager", "Simulation");
+    var catalogType = GameType("Model.LocalizationDefinitionCatalog", "Simulation");
+    var localizedTextType = GameType("Model.LocalizedText", "Simulation");
+    var catalogConstructor = catalogType.GetConstructors().Single();
+    var parserType = Enum.Parse(catalogConstructor.GetParameters()[1].ParameterType, "YamlDotNet");
+    var catalogs = (System.Collections.IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(typeof(string), catalogType))!;
+    foreach (string code in new[] { "EN", "zh-hans" })
+    {
+        string path = Path.Combine(game, "mindovermagic_Data", "StreamingAssets", "LocalizedText", code);
+        catalogs.Add(code, catalogConstructor.Invoke(new[] { path, parserType }));
+    }
+    var manager = RuntimeHelpers.GetUninitializedObject(managerType);
+    managerType.GetField("Catalogs", AllMembers)!.SetValue(manager, catalogs);
+    var currentCatalog = managerType.GetField("_activeCatalog", AllMembers)!;
+    var currentLanguage = managerType.GetField("ActiveLanguage", AllMembers)!;
+    var localizationInstance = managerType.GetField("Instance", AllMembers)!;
+    var taskName = uiText.GetMethod("BatchTaskName", AllMembers)!;
+    localizationInstance.SetValue(null, manager);
+    try
+    {
+        foreach (var (job, englishName, chineseName) in new[]
+        {
+            ("Harvest", "Harvest", "收获"), ("Tend", "Tend", "照料"), ("Clean", "Clean", "清洁"),
+            ("Hunting", "Hunt", "猎捕"), ("Dining", "Dining", "用餐"), ("Eat", "Eat", "用餐"),
+            ("Chop", "Chop", "砍伐"), ("Haul", "Haul", "运送"), ("Repair", "Repair", "维修")
+        })
+        {
+            object sourceName = Activator.CreateInstance(localizedTextType)!;
+            localizedTextType.GetField("Key")!.SetValue(sourceName, $"JobTypeDefinition.JobType_{job}.DisplayName");
+            localizedTextType.GetField("Text")!.SetValue(sourceName, englishName);
+            language.SetValue(null, english);
+            currentCatalog.SetValue(manager, catalogs["zh-hans"]);
+            currentLanguage.SetValue(manager, "zh-hans");
+            Check($"游戏中文、模组英文时批量任务 {job} 显示 {englishName}", sourceName.ToString() == chineseName &&
+                Equals(taskName.Invoke(null, new[] { sourceName, "Fallback" }), englishName) &&
+                Equals(currentLanguage.GetValue(manager), "zh-hans"));
+            language.SetValue(null, chinese);
+            currentCatalog.SetValue(manager, catalogs["EN"]);
+            currentLanguage.SetValue(manager, "EN");
+            Check($"游戏英文、模组中文时批量任务 {job} 显示 {chineseName}", sourceName.ToString() == englishName &&
+                Equals(taskName.Invoke(null, new[] { sourceName, "Fallback" }), chineseName) &&
+                Equals(currentLanguage.GetValue(manager), "EN"));
+        }
+    }
+    finally
+    {
+        localizationInstance.SetValue(null, null);
+    }
+
     language.SetValue(null, chinese);
     Check("切回中文时界面文本立即恢复", ReadStrings().SequenceEqual(chineseStrings));
 }

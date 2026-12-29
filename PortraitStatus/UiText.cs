@@ -1,4 +1,5 @@
 using BepInEx.Configuration;
+using Model;
 
 namespace PortraitStatus
 {
@@ -21,6 +22,20 @@ namespace PortraitStatus
         }
 
         private static string Translate(string chinese, string english) => Language == ModLanguage.English ? english : chinese;
+
+        internal static string BatchTaskName(LocalizedText name, string fallback)
+        {
+            if (name == null) return fallback;
+            // Read the desired game catalog without changing the game's active language.
+            var catalogs = LocalizationManager.Instance?.Catalogs;
+            string languageCode = Language == ModLanguage.English ? "EN" : "zh-hans";
+            if (!string.IsNullOrEmpty(name.Key) && catalogs != null &&
+                catalogs.TryGetValue(languageCode, out var catalog) &&
+                catalog.TryGetDefinition(name.Key, out var translation) && !string.IsNullOrEmpty(translation?.Text))
+                return translation.Text;
+
+            return string.IsNullOrEmpty(name.Text) ? fallback : name.Text;
+        }
 
         internal static string SettingsTitle => Translate("学校工具箱设置", Plugin.ModName + " Settings");
         internal static string Status => Translate("角色状态", "Status");
@@ -115,6 +130,7 @@ namespace PortraitStatus
         internal static string BatchTooltip => Translate("从选中物件的任务中选择一项，批量加入指定角色的立即执行列表。", "Choose a task and add it to a character's immediate task list for the selected objects.");
         internal static string BatchNoTasks => Translate("选中物件没有可指派的任务", "The selected objects have no assignable tasks");
         internal static string BatchChooseTask => Translate("选择要批量指派的任务", "Choose a task to assign in bulk");
+        internal static string BatchTaskCount => Translate("{0}（{1}）", "{0} ({1})");
         internal static string BatchTaskUnavailable => Translate("选中物件没有可直接指派的这项任务", "This task cannot be assigned for the selected objects");
         internal static string BatchWorkerUnavailable => Translate("该角色当前无法执行这项任务。", "This character cannot perform the task right now.");
         internal static string BatchNoWorkers => Translate("没有能接收指令的角色", "No characters can receive orders");
